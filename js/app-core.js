@@ -34,6 +34,19 @@
     return d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   };
 
+  KT.formatDateOnly = function(iso) {
+    const d = iso ? new Date(iso) : new Date();
+    const dt = isNaN(d.getTime()) ? new Date() : d;
+    const pad = (n) => String(n).padStart(2, '0');
+    return dt.getFullYear() + '/' + pad(dt.getMonth() + 1) + '/' + pad(dt.getDate());
+  };
+
+  KT.formatMD = function(iso) {
+    const d = iso ? new Date(iso) : new Date();
+    const dt = isNaN(d.getTime()) ? new Date() : d;
+    return (dt.getMonth() + 1) + '/' + dt.getDate();
+  };
+
   KT.toDatetimeLocal = function(iso) {
     const d = iso ? new Date(iso) : new Date();
     const dt = isNaN(d.getTime()) ? new Date() : d;
@@ -176,7 +189,181 @@
   };
 
   // =========================================================
-  // 3. Backward-Compatible Schema Migration (v1/v2.0 -> v2.2)
+  // 2.5. Material Registry, Round Units & Wildcard Title Engine
+  // =========================================================
+  function mergeSettings(raw) {
+    const base = KT.clone(KT.DEFAULT_SETTINGS);
+    const merged = Object.assign({}, base, raw || {});
+    merged.materialRegistry = Object.assign(
+      {},
+      base.materialRegistry || {},
+      (raw && raw.materialRegistry && typeof raw.materialRegistry === 'object') ? raw.materialRegistry : {}
+    );
+    return merged;
+  }
+
+  KT.getMaterialMeta = function(materialName) {
+    const name = String(materialName || '').trim();
+    const reg = (KT.state.settings && KT.state.settings.materialRegistry) || {};
+    const entry = name ? reg[name] : null;
+    if (entry && typeof entry === 'object') {
+      return {
+        name: name,
+        abbr: String(entry.abbr || '').trim(),
+        unitPrefix: String(entry.unitPrefix || ''),
+        unitSuffix: String(entry.unitSuffix || ''),
+        examType: String(entry.examType || '')
+      };
+    }
+    return { name: name, abbr: '', unitPrefix: '', unitSuffix: '', examType: '' };
+  };
+
+  KT.saveMaterialMeta = function(materialName, partial) {
+    const name = String(materialName || '').trim();
+    if (!name) return;
+    const reg = KT.clone((KT.state.settings && KT.state.settings.materialRegistry) || {});
+    const prev = reg[name] || { abbr: '', unitPrefix: '', unitSuffix: '', examType: '' };
+    reg[name] = Object.assign({}, prev, partial || {});
+    const chips = Array.isArray(KT.state.settings.materialChips) ? KT.state.settings.materialChips.slice() : [];
+    if (!chips.includes(name)) chips.push(name);
+    KT.updateSettings({ materialRegistry: reg, materialChips: chips }, true);
+  };
+
+  KT.deleteMaterialMeta = function(materialName) {
+    const name = String(materialName || '').trim();
+    if (!name) return;
+    const reg = KT.clone((KT.state.settings && KT.state.settings.materialRegistry) || {});
+    delete reg[name];
+    const chips = (KT.state.settings.materialChips || []).filter(c => c !== name);
+    KT.updateSettings({ materialRegistry: reg, materialChips: chips }, true);
+  };
+
+  /**
+   * 過去履歴 + 登録済み辞書 + チップ候補から問題集名の変換候補を収集
+   */
+  KT.getMaterialSuggestions = function(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const counts = {};
+    const order = [];
+    const addName = (raw, weight) => {
+      const n = String(raw || '').trim();
+      if (!n) return;
+      if (counts[n] == null) { counts[n] = 0; order.push(n); }
+      counts[n] += weight;
+    };
+
+    (KT.state.attempts || []).forEach(a => {
+      if (a && a.materialName) addName(a.materialName, 3);
+    });
+    const reg = (KT.state.settings && KT.state.settings.materialRegistry) || {};
+    Object.keys(reg).forEach(k => addName(k, 2));
+    (KT.state.settings && KT.state.settings.materialChips || []).forEach(c => addName(c, 1));
+
+    const items = order.map(name => {
+      const meta = KT.getMaterialMeta(name);
+      return { name, abbr: meta.abbr, unitPrefix: meta.unitPrefix, unitSuffix: meta.unitSuffix, examType: meta.examType, score: counts[name] };
+    });
+
+    items.sort((a, b) => b.score - a.score);
+    if (!q) return items.slice(0, 12);
+    return items.filter(it =>
+      it.name.toLowerCase().includes(q) || (it.abbr && it.abbr.toLowerCase().includes(q))
+    ).slice(0, 10);
+  };
+
+  KT.extractRoundNum = function(rawRound) {
+    const s = String(rawRound == null ? '' : rawRound)
+      .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .trim();
+    if (!s) return '';
+    const m = s.match(/\d+/);
+    return m ? m[0] : '';
+  };
+
+  KT.formatRound = function(materialName, rawRound) {
+    const s = String(rawRound == null ? '' : rawRound)
+      .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .trim();
+    if (!s) return '';
+    const meta = KT.getMaterialMeta(materialName);
+    const hasUnit = Boolean(meta.unitPrefix || meta.unitSuffix);
+    // 純粋な数字入力なら教材ごとの固定接頭辞・接尾辞を付与
+    if (/^\d+$/.test(s)) {
+      return hasUnit ? (meta.unitPrefix + s + meta.unitSuffix) : s;
+    }
+    return s;
+  };
+
+  KT.formatPaperBadge = function(inputMode) {
+    if (inputMode !== 'paper') return '';
+    const s = KT.state.settings || KT.DEFAULT_SETTINGS;
+    const mode = s.paperBadgeMode || 'bracket';
+    if (mode === 'none') return '';
+    if (mode === 'paren') return '（紙）';
+    if (mode === 'custom') return String(s.paperBadgeCustom || '');
+    return '[紙]';
+  };
+
+  /**
+   * ワイルドカードによる演習名生成
+   * 対応: {date}, {md}, {datetime}, {year}, {type}, {material}, {mat}, {round}, {roundNum}, {subject}, {paper}
+   */
+  KT.buildWildcardTitle = function(ctx) {
+    const c = ctx || {};
+    const s = KT.state.settings || KT.DEFAULT_SETTINGS;
+    const tpl = String(c.template != null ? c.template : (s.titleTemplate || '{paper}{mat} {round} {subject}'));
+    const matName = String(c.materialName || '').trim();
+    const meta = KT.getMaterialMeta(matName);
+    const matShort = meta.abbr || matName;
+    const roundSrc = (c.round != null && String(c.round).trim() !== '') ? c.round : (c.session || '');
+    const roundWithUnit = KT.formatRound(matName, roundSrc);
+    const roundNumOnly = KT.extractRoundNum(roundSrc);
+    const paperStr = KT.formatPaperBadge(c.inputMode);
+    const iso = c.date || new Date().toISOString();
+    const typeStr = KT.abbrExamType(c.year, c.examType);
+
+    const map = {
+      '{date}': KT.formatDateOnly(iso),
+      '{md}': KT.formatMD(iso),
+      '{datetime}': KT.formatDateShort(iso),
+      '{year}': c.year ? String(c.year) : '',
+      '{type}': typeStr,
+      '{material}': matName,
+      '{mat}': matShort,
+      '{round}': roundWithUnit,
+      '{roundNum}': roundNumOnly,
+      '{subject}': String(c.subject || '').trim(),
+      '{paper}': paperStr
+    };
+
+    let out = tpl;
+    Object.keys(map).forEach(k => {
+      out = out.split(k).join(map[k]);
+    });
+
+    // 空になった括弧や連続空白を自動整形
+    out = out
+      .replace(/\[\s*\]/g, '')
+      .replace(/\(\s*\)/g, '')
+      .replace(/（\s*）/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    return out || (String(c.subject || '').trim() + ' 演習');
+  };
+
+  KT.getAttemptDisplayTitle = function(att) {
+    if (!att) return '';
+    if (att.title && String(att.title).trim()) return String(att.title).trim();
+    return KT.buildWildcardTitle({
+      date: att.date, year: att.year, examType: att.examType,
+      materialName: att.materialName, round: att.session,
+      subject: att.subject, inputMode: att.inputMode
+    });
+  };
+
+  // =========================================================
+  // 3. Backward-Compatible Schema Migration (v1/v2.0 -> v2.3)
   // =========================================================
   function parseSectionTitleMeta(title, fallbackNo) {
     const t = String(title || '').trim();
@@ -197,7 +384,7 @@
     ex.materialName = ex.materialName != null ? ex.materialName : (meta.materialName || '');
     ex.title = ex.title || meta.title || meta.subject || '演習';
     ex.year = ex.year || meta.year || new Date().getFullYear();
-    ex.session = ex.session || meta.session || '問題集';
+    ex.session = ex.session != null ? ex.session : (meta.session || '');
     ex.subjectId = ex.subjectId || meta.subjectId || 'custom';
     ex.subject = ex.subject || meta.subject || 'その他';
     ex.timeLimitMin = Number(ex.timeLimitMin) || Math.round((Number(meta.timeLimitSec) || 3600) / 60) || 60;
@@ -226,13 +413,7 @@
         });
       }
       ex.sections = [{
-        no: 1,
-        parentNo: 1,
-        subLabel: '',
-        title: '旧形式データ（復元）',
-        field: '',
-        required: true,
-        questions
+        no: 1, parentNo: 1, subLabel: '', title: '旧形式データ（復元）', field: '', required: true, questions
       }];
       ex._migratedFromLegacy = true;
     } else {
@@ -279,7 +460,7 @@
     a.subject = a.subject || 'その他';
     a.title = a.title || a.subject || '演習記録';
     a.year = a.year || new Date(a.date).getFullYear();
-    a.session = a.session || '問題集';
+    a.session = a.session != null ? a.session : '';
     a.inputMode = a.inputMode || 'online';
     a.answers = a.answers && typeof a.answers === 'object' ? a.answers : {};
     a.timedAnswers = a.timedAnswers && typeof a.timedAnswers === 'object' ? a.timedAnswers : null;
@@ -309,7 +490,7 @@
   // =========================================================
   KT.state = {
     view: 'home',
-    settings: KT.clone(KT.DEFAULT_SETTINGS),
+    settings: mergeSettings(null),
     attempts: [],
     customExams: {},
     drafts: [],
@@ -325,7 +506,8 @@
     archiveSession: '本試験',
     archiveCat: 'all',
     wbForm: {
-      cat: 'eng', subjectId: 'eng_r', customSubjectName: '', materialName: '', title: '',
+      cat: 'eng', subjectId: 'eng_r', customSubjectName: '',
+      examType: '市販問題集', materialName: '', roundNum: '', title: '',
       totalMarks: 40, timeLimitMin: 80, maxScore: 100, colsKey: 'gen10', customCols: null,
       subAName: '物基', subBName: '化基', marksA: 16, marksB: 16, secCountsText: '15,16,15,14'
     },
@@ -335,6 +517,7 @@
     editorSubMode: 'answer',
     paintPoints: 3,
     numpadTarget: null,
+    sideDockWidth: 296,
     modalHtml: null
   };
 
@@ -354,7 +537,7 @@
       const raw = localStorage.getItem(LS_KEY);
       if (!raw) return;
       const d = JSON.parse(raw);
-      if (d.settings) KT.state.settings = Object.assign({}, KT.DEFAULT_SETTINGS, d.settings);
+      if (d.settings) KT.state.settings = mergeSettings(d.settings);
       if (Array.isArray(d.attempts)) KT.state.attempts = d.attempts.map(KT.normalizeAttempt).filter(Boolean);
       if (d.customExams && typeof d.customExams === 'object') {
         const normMap = {};
@@ -377,6 +560,7 @@
     document.documentElement.setAttribute('data-density', s.density || 'normal');
     const pad = Math.max(0, Math.min(44, Number(s.ipadTbPad) || 0));
     document.documentElement.style.setProperty('--ipad-tb-pad', pad + 'px');
+    document.documentElement.style.setProperty('--side-dock-w', (KT.state.sideDockWidth || 296) + 'px');
 
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
@@ -384,7 +568,7 @@
   };
 
   KT.updateSettings = function(partial, skipRender) {
-    KT.state.settings = Object.assign({}, KT.state.settings, partial);
+    KT.state.settings = mergeSettings(Object.assign({}, KT.state.settings, partial));
     KT.applyVisualSettings();
     KT.saveLocal();
     if (KT.CloudBridge.isGAS()) KT.CloudBridge.runSafe('saveSettings', KT.state.settings);
@@ -392,7 +576,42 @@
   };
 
   // =========================================================
-  // 5. Wake Lock & Accidental Leave Guard
+  // 5. Scroll Preservation & Center-Alignment Renderer
+  // =========================================================
+  KT.scrollToCenter = function(selector, smooth) {
+    const el = typeof selector === 'string' ? document.querySelector(selector) : selector;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const targetY = Math.max(0, window.scrollY + rect.top - Math.round(window.innerHeight * 0.42));
+    window.scrollTo({ top: targetY, behavior: smooth ? 'smooth' : 'auto' });
+  };
+
+  KT.render = function(opts) {
+    if (typeof KT.renderApp !== 'function') return;
+    const o = opts || {};
+    const prevWinY = window.scrollY;
+    const prevOmr = document.querySelector('.omr-scroll');
+    const prevOmrLeft = prevOmr ? prevOmr.scrollLeft : 0;
+    const prevDockBody = document.querySelector('.kt-side-dock-body');
+    const prevDockTop = prevDockBody ? prevDockBody.scrollTop : 0;
+
+    KT.renderApp();
+
+    if (!o.resetScroll) {
+      window.scrollTo(0, prevWinY);
+      const nextOmr = document.querySelector('.omr-scroll');
+      if (nextOmr && prevOmrLeft) nextOmr.scrollLeft = prevOmrLeft;
+      const nextDockBody = document.querySelector('.kt-side-dock-body');
+      if (nextDockBody && prevDockTop) nextDockBody.scrollTop = prevDockTop;
+    }
+
+    if (o.centerSelector && (o.forceCenter || (KT.state.settings && KT.state.settings.autoScroll))) {
+      requestAnimationFrame(() => KT.scrollToCenter(o.centerSelector, true));
+    }
+  };
+
+  // =========================================================
+  // 6. Wake Lock & Accidental Leave Guard
   // =========================================================
   let wakeLockSentinel = null;
   KT.acquireWakeLock = async function() {
@@ -417,14 +636,14 @@
   window.addEventListener('beforeunload', (e) => {
     const ses = KT.state.session;
     if (ses && (ses.phase === 'running' || ses.phase === 'extended' || ses.phase === 'paused' || ses.phase === 'paper')) {
-      KT.autosaveDraftLocal();
+      if (!ses.editingAttemptId) KT.autosaveDraftLocal();
       e.preventDefault();
       e.returnValue = '';
     }
   });
 
   // =========================================================
-  // 6. Exam Structure Utilities (Major/Sub Split, Group, Columns)
+  // 7. Exam Structure Utilities (Major/Sub Split, Group, Columns)
   // =========================================================
   KT.ensureSheetColumns = function(exam) {
     if (!exam) return;
@@ -471,7 +690,7 @@
     (exam.sections || []).forEach((sec, sIdx) => {
       (sec.questions || []).forEach((q, qIdx) => {
         (q.marks || []).forEach((m, mIdx) => {
-          list.push({ id: m.id, label: m.label, secNo: sec.no, secTitle: sec.title, sIdx, qIdx, mIdx, answer: m.answer || '' });
+          list.push({ id: m.id, label: m.label, secNo: sec.no, secTitle: sec.title, sIdx, qIdx, mIdx, qId: q.id, answer: m.answer || '' });
         });
       });
     });
@@ -528,6 +747,26 @@
     return true;
   };
 
+  /**
+   * 固定キーボード等から、指定マーク位置で即座に大問 / 中問(A/B)区切りを挿入
+   * 戻り値: 新しく作成されたセクションの index（失敗時は -1）
+   */
+  KT.splitSectionAtMark = function(exam, markId, mode) {
+    if (!exam || !markId) return -1;
+    for (let sIdx = 0; sIdx < exam.sections.length; sIdx++) {
+      const sec = exam.sections[sIdx];
+      for (let qIdx = 0; qIdx < sec.questions.length; qIdx++) {
+        const q = sec.questions[qIdx];
+        if (q.marks.some(m => m.id === markId)) {
+          if (qIdx === 0) return -1;
+          if (KT.splitSectionAt(exam, sIdx, qIdx, mode)) return sIdx + 1;
+          return -1;
+        }
+      }
+    }
+    return -1;
+  };
+
   KT.mergeSectionWithPrev = function(exam, secIdx) {
     if (secIdx <= 0 || secIdx >= exam.sections.length) return false;
     const prev = exam.sections[secIdx - 1];
@@ -548,6 +787,27 @@
     return true;
   };
 
+  /**
+   * 指定された複数マークID（同一セクション内の連続問）を1問（合同・完答）にまとめる
+   */
+  KT.groupMarksInSection = function(exam, secIdx, markIds) {
+    const sec = exam && exam.sections && exam.sections[secIdx];
+    if (!sec || !Array.isArray(markIds) || markIds.length < 2) return false;
+    const idSet = new Set(markIds);
+    const hitQIdxs = [];
+    sec.questions.forEach((q, idx) => {
+      if (q.marks.some(m => idSet.has(m.id))) hitQIdxs.push(idx);
+    });
+    if (hitQIdxs.length < 2) return false;
+    // 後ろから前へ連結
+    for (let i = hitQIdxs.length - 1; i >= 1; i--) {
+      if (hitQIdxs[i] === hitQIdxs[i - 1] + 1) {
+        KT.groupQuestionWithPrev(exam, secIdx, hitQIdxs[i]);
+      }
+    }
+    return true;
+  };
+
   KT.ungroupQuestion = function(exam, secIdx, qIdx) {
     const sec = exam.sections[secIdx];
     if (!sec || qIdx < 0 || qIdx >= sec.questions.length) return false;
@@ -561,7 +821,7 @@
   };
 
   // =========================================================
-  // 7. Unified Scoring Engine
+  // 8. Unified Scoring Engine
   // =========================================================
   function matchSingleMark(userVal, correctStr) {
     if (!correctStr) return null;
@@ -727,7 +987,7 @@
   };
 
   // =========================================================
-  // 8. Live Exam Session & Paper Exam Input Mode
+  // 9. Live Exam Session, Paper Mode & Partial Answer Edit Mode
   // =========================================================
   let timerHandle = null, countdownHandle = null;
   function clearAllTimers() {
@@ -737,7 +997,8 @@
 
   KT.prepareExam = function(exam, draft, opts) {
     clearAllTimers();
-    const isPaper = Boolean((opts && opts.paperMode) || (draft && draft.isPaperMode));
+    const o = opts || {};
+    const isPaper = Boolean(o.paperMode || (draft && draft.isPaperMode));
     const ex = KT.normalizeExam(KT.clone(draft ? draft.exam : exam));
     let selectedOptionalSecs = [];
     if (draft && Array.isArray(draft.selectedOptionalSecs)) selectedOptionalSecs = draft.selectedOptionalSecs.slice();
@@ -748,6 +1009,7 @@
     const firstMark = ex.sections[0] && ex.sections[0].questions[0] && ex.sections[0].questions[0].marks[0];
     KT.state.session = {
       draftId: draft ? draft.id : KT.uid('drf'),
+      editingAttemptId: o.editingAttemptId || null,
       exam: ex,
       isPaperMode: isPaper,
       phase: isPaper ? 'paper' : 'standby',
@@ -757,25 +1019,48 @@
       elapsedSec: draft ? Number(draft.elapsedSec || 0) : 0,
       extendedSec: draft ? Number(draft.extendedSec || 0) : 0,
       isExtended: draft ? Boolean(draft.isExtended) : false,
-      paperDate: (draft && draft.paperDate) || KT.toDatetimeLocal(new Date()),
-      paperElapsedMin: (draft && draft.paperElapsedMin != null) ? Number(draft.paperElapsedMin) : (Number(ex.timeLimitMin) || 60),
-      paperExtendedMin: (draft && draft.paperExtendedMin != null) ? Number(draft.paperExtendedMin) : 0,
-      answers: draft && draft.answers ? KT.clone(draft.answers) : {},
-      timedAnswers: draft && draft.timedAnswers ? KT.clone(draft.timedAnswers) : null,
-      flags: draft && draft.flags ? KT.clone(draft.flags) : {},
-      sectionLaps: draft && draft.sectionLaps ? KT.clone(draft.sectionLaps) : {},
-      selectedOptionalSecs,
+      paperDate: (draft && draft.paperDate) || KT.toDatetimeLocal(o.initialDate || new Date()),
+      paperElapsedMin: (draft && draft.paperElapsedMin != null) ? Number(draft.paperElapsedMin) : (o.initialElapsedMin != null ? Number(o.initialElapsedMin) : (Number(ex.timeLimitMin) || 60)),
+      paperExtendedMin: (draft && draft.paperExtendedMin != null) ? Number(draft.paperExtendedMin) : (o.initialExtendedMin != null ? Number(o.initialExtendedMin) : 0),
+      answers: draft && draft.answers ? KT.clone(draft.answers) : (o.initialAnswers ? KT.clone(o.initialAnswers) : {}),
+      timedAnswers: draft && draft.timedAnswers ? KT.clone(draft.timedAnswers) : (o.initialTimedAnswers ? KT.clone(o.initialTimedAnswers) : null),
+      flags: draft && draft.flags ? KT.clone(draft.flags) : (o.initialFlags ? KT.clone(o.initialFlags) : {}),
+      sectionLaps: draft && draft.sectionLaps ? KT.clone(draft.sectionLaps) : (o.initialSectionLaps ? KT.clone(o.initialSectionLaps) : {}),
+      selectedOptionalSecs: o.initialSelectedOptionalSecs ? o.initialSelectedOptionalSecs.slice() : selectedOptionalSecs,
       activeSecIdx: draft ? Math.min(Number(draft.activeSecIdx || 0), ex.sections.length - 1) : 0,
       lastMarkId: (draft && draft.lastMarkId) || (firstMark ? firstMark.id : null),
       toolDrawerOpen: false,
       filterMode: 'all',
+      compoundMode: false,
+      compoundIds: [],
       warn10Done: draft ? Number(draft.remainingSec) <= 600 : false,
       warn5Done: draft ? Number(draft.remainingSec) <= 300 : false,
       startedAt: (draft && draft.startedAt) || new Date().toISOString()
     };
     KT.state.view = 'exam';
     document.body.classList.add('in-exam');
-    KT.render();
+    KT.render({ resetScroll: true });
+  };
+
+  /**
+   * 既存の演習履歴を部分修正（マーク・フラグ・日時・所要時間）するための紙入力モード起動
+   */
+  KT.editAttemptInPaperMode = function(attemptId) {
+    const att = KT.state.attempts.find(a => a.id === attemptId);
+    if (!att) return;
+    KT.prepareExam(att.examSnapshot, null, {
+      paperMode: true,
+      editingAttemptId: att.id,
+      initialDate: att.date,
+      initialElapsedMin: Math.round((Number(att.elapsedSec) || 0) / 60),
+      initialExtendedMin: Math.round((Number(att.extendedSec) || 0) / 60),
+      initialAnswers: att.answers,
+      initialTimedAnswers: att.timedAnswers,
+      initialFlags: att.flags,
+      initialSectionLaps: att.sectionLaps,
+      initialSelectedOptionalSecs: att.selectedOptionalSecs
+    });
+    KT.toast('部分修正モードで開きました（変更後に上書き保存されます）');
   };
 
   KT.startExamFromStandby = function(opts) {
@@ -871,30 +1156,66 @@
       const idBase = 's' + sec.no + '_add_' + Date.now().toString(36) + '_' + i;
       sec.questions.push({ id: 'q_' + idBase, points: 2, unordered: false, allCorrect: false, marks: [{ id: 'm_' + idBase, label, validCols: cols.slice(), answer: '' }] });
     }
-    KT.autosaveDraftLocal(); KT.toast(count + '欄追加'); KT.render();
+    if (!ses.editingAttemptId) KT.autosaveDraftLocal();
+    KT.toast(count + '欄追加'); KT.render();
   };
 
   // =========================================================
-  // 9. Marking, Flags & Keyboard
+  // 10. Marking, Flags & Keyboard (Center Auto-Scroll + Compound Enter)
   // =========================================================
   function isSessionInteractive(ses) {
     return ses && (ses.phase === 'running' || ses.phase === 'extended' || ses.phase === 'paper');
   }
 
-  KT.toggleMark = function(markId, val) {
+  KT.toggleMark = function(markId, val, opts) {
     const ses = KT.state.session;
     if (!isSessionInteractive(ses)) return;
+    const o = opts || {};
     const cur = ses.answers[markId] || '';
-    if (cur === val) delete ses.answers[markId];
-    else {
-      if (cur !== '' && KT.state.settings.overwriteGuard) { KT.toast('上書き保護ON：先に解除してください'); return; }
+    if (cur === val && !o.forceSet) {
+      delete ses.answers[markId];
+    } else {
+      if (cur !== '' && cur !== val && KT.state.settings.overwriteGuard && !o.fromKeyboard) {
+        KT.toast('上書き保護ON：先に解除してください');
+        return;
+      }
       ses.answers[markId] = val;
     }
-    ses.lastMarkId = markId; KT.autosaveDraftLocal(); KT.render();
-    if (KT.state.settings.autoScroll && ses.answers[markId]) {
-      const nextId = KT.getAdjacentMarkId(markId, 1);
-      if (nextId) { const row = document.querySelector('tr[data-mark-row="' + nextId + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+
+    // 合同(Enter確定)モード中（紙入力時）：入力したマークを蓄積
+    if (ses.isPaperMode && ses.compoundMode && ses.answers[markId]) {
+      ses.compoundIds = ses.compoundIds || [];
+      if (!ses.compoundIds.includes(markId)) ses.compoundIds.push(markId);
     }
+
+    let nextFocusId = markId;
+    if (o.advance && ses.answers[markId]) {
+      const n = KT.getAdjacentMarkId(markId, 1);
+      if (n) nextFocusId = n;
+    }
+    ses.lastMarkId = nextFocusId;
+    if (!ses.editingAttemptId) KT.autosaveDraftLocal();
+
+    const shouldCenter = Boolean(o.forceCenter || (ses.answers[markId] && KT.state.settings.autoScroll));
+    const targetRowId = (o.advance && nextFocusId) ? nextFocusId : (KT.getAdjacentMarkId(markId, 1) || markId);
+    KT.render({
+      centerSelector: shouldCenter ? ('tr[data-mark-row="' + targetRowId + '"]') : null,
+      forceCenter: Boolean(o.forceCenter)
+    });
+  };
+
+  KT.commitPaperCompound = function() {
+    const ses = KT.state.session;
+    if (!ses || !ses.isPaperMode) return;
+    const ids = ses.compoundIds || [];
+    if (ids.length >= 2) {
+      if (KT.groupMarksInSection(ses.exam, ses.activeSecIdx, ids)) {
+        KT.toast(ids.length + '欄を1問（完答）として確定しました');
+      }
+    }
+    ses.compoundIds = [];
+    if (!ses.editingAttemptId) KT.autosaveDraftLocal();
+    KT.render();
   };
 
   KT.cycleFlag = function(markId) {
@@ -904,7 +1225,8 @@
     const maxLv = KT.state.settings.flagMode === '1step' ? 1 : 2;
     const next = (cur + 1) % (maxLv + 1);
     if (next === 0) delete ses.flags[markId]; else ses.flags[markId] = next;
-    KT.autosaveDraftLocal(); KT.render();
+    if (!ses.editingAttemptId) KT.autosaveDraftLocal();
+    KT.render();
   };
 
   KT.getVisibleMarkIds = function() {
@@ -933,19 +1255,34 @@
       if (!isSessionInteractive(ses)) return;
       const ids = KT.getVisibleMarkIds(); if (!ids.length) return;
       if (!ses.lastMarkId || !ids.includes(ses.lastMarkId)) ses.lastMarkId = ids[0];
-      if (e.key === 'ArrowDown') { e.preventDefault(); const n = KT.getAdjacentMarkId(ses.lastMarkId, 1); if (n) { ses.lastMarkId = n; KT.render(); } return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); const p = KT.getAdjacentMarkId(ses.lastMarkId, -1); if (p) { ses.lastMarkId = p; KT.render(); } return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const n = KT.getAdjacentMarkId(ses.lastMarkId, 1);
+        if (n) { ses.lastMarkId = n; KT.render({ centerSelector: 'tr[data-mark-row="' + n + '"]', forceCenter: true }); }
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const p = KT.getAdjacentMarkId(ses.lastMarkId, -1);
+        if (p) { ses.lastMarkId = p; KT.render({ centerSelector: 'tr[data-mark-row="' + p + '"]', forceCenter: true }); }
+        return;
+      }
+      if (e.key === 'Enter' && ses.isPaperMode && ses.compoundMode) {
+        e.preventDefault();
+        KT.commitPaperCompound();
+        return;
+      }
       if (e.key === ' ') { e.preventDefault(); KT.cycleFlag(ses.lastMarkId); return; }
       let sym = e.key.toLowerCase(); if (sym === '+' || sym === 'p') sym = '±';
       if (ses.exam.sheetCols.includes(sym)) {
-        e.preventDefault(); const cur = ses.lastMarkId; KT.toggleMark(cur, sym);
-        const n = KT.getAdjacentMarkId(cur, 1); if (n && ses.answers[cur]) { ses.lastMarkId = n; KT.render(); }
+        e.preventDefault();
+        KT.toggleMark(ses.lastMarkId, sym, { advance: true, fromKeyboard: true });
       }
     }
   });
 
   // =========================================================
-  // 10. Drafts, Finish, Meta Update, Recalculate & AI Structure Apply
+  // 11. Drafts, Finish / Partial Update, Meta Update & AI Apply
   // =========================================================
   function buildDraftFromSession(ses) {
     const counts = KT.getExamCounts(ses.exam, ses.selectedOptionalSecs);
@@ -966,7 +1303,7 @@
   }
 
   KT.autosaveDraftLocal = function() {
-    const ses = KT.state.session; if (!ses) return null;
+    const ses = KT.state.session; if (!ses || ses.editingAttemptId) return null;
     const draft = buildDraftFromSession(ses);
     const idx = KT.state.drafts.findIndex(d => d.id === draft.id);
     if (idx >= 0) KT.state.drafts[idx] = draft; else KT.state.drafts.unshift(draft);
@@ -976,8 +1313,20 @@
   KT.saveDraftAndExit = async function() {
     const ses = KT.state.session; if (!ses) return;
     clearAllTimers(); KT.releaseWakeLock();
+    if (ses.editingAttemptId) {
+      const targetId = ses.editingAttemptId;
+      KT.state.session = null;
+      KT.state.activeReviewId = targetId;
+      KT.state.view = 'review';
+      document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed');
+      KT.render({ resetScroll: true });
+      KT.toast('部分修正をキャンセルしました');
+      return;
+    }
     const draft = KT.autosaveDraftLocal();
-    KT.state.session = null; KT.state.view = 'home'; document.body.classList.remove('in-exam'); KT.render();
+    KT.state.session = null; KT.state.view = 'home';
+    document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed');
+    KT.render({ resetScroll: true });
     KT.toast('一時保存しました');
     if (draft && KT.CloudBridge.isGAS()) await KT.CloudBridge.runSafe('saveDraft', draft);
   };
@@ -992,13 +1341,24 @@
     const ses = KT.state.session; if (!ses) return;
     clearAllTimers(); KT.releaseWakeLock();
     const dId = ses.draftId;
-    KT.state.session = null; KT.state.view = 'home'; document.body.classList.remove('in-exam');
-    KT.deleteDraft(dId); KT.toast('破棄しました');
+    const editingId = ses.editingAttemptId;
+    KT.state.session = null;
+    KT.state.view = editingId ? 'review' : 'home';
+    if (editingId) KT.state.activeReviewId = editingId;
+    document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed');
+    if (!editingId) KT.deleteDraft(dId);
+    else KT.render({ resetScroll: true });
+    KT.toast(editingId ? '部分修正を破棄しました' : '破棄しました');
   };
 
   KT.finishAndScoreExam = async function() {
     const ses = KT.state.session; if (!ses) return;
     clearAllTimers(); KT.releaseWakeLock();
+
+    if (ses.isPaperMode && ses.compoundMode && (ses.compoundIds || []).length >= 2) {
+      KT.groupMarksInSection(ses.exam, ses.activeSecIdx, ses.compoundIds);
+      ses.compoundIds = [];
+    }
 
     let attemptDate = new Date().toISOString();
     let elapsedSec = ses.elapsedSec;
@@ -1013,6 +1373,32 @@
       elapsedSec = Math.max(0, Math.round((Number(ses.paperElapsedMin) || 0) * 60));
       extendedSec = Math.max(0, Math.round((Number(ses.paperExtendedMin) || 0) * 60));
       isExtended = extendedSec > 0;
+    }
+
+    // 既存履歴の部分修正モードだった場合は、同じ履歴を上書き更新
+    if (ses.editingAttemptId) {
+      const existing = KT.state.attempts.find(a => a.id === ses.editingAttemptId);
+      if (existing) {
+        existing.date = attemptDate;
+        existing.elapsedSec = elapsedSec;
+        existing.extendedSec = extendedSec;
+        existing.isExtended = isExtended;
+        existing.answers = KT.clone(ses.answers);
+        existing.timedAnswers = ses.timedAnswers ? KT.clone(ses.timedAnswers) : existing.timedAnswers;
+        existing.flags = KT.clone(ses.flags);
+        existing.selectedOptionalSecs = ses.selectedOptionalSecs.slice();
+        existing.examSnapshot = KT.clone(ses.exam);
+
+        KT.state.session = null;
+        KT.state.activeReviewId = existing.id;
+        KT.state.reviewTab = 'summary';
+        KT.state.view = 'review';
+        document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed');
+        KT.state.attempts.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        await KT.recalculateAttempt(existing.id, false);
+        KT.toast('解答マークの修正を保存・再採点しました');
+        return;
+      }
     }
 
     const ev = KT.evaluateExam(ses.exam, ses.answers, ses.timedAnswers, ses.flags, {}, ses.sectionLaps, ses.selectedOptionalSecs);
@@ -1038,10 +1424,20 @@
     KT.state.attempts.unshift(attempt);
     KT.state.attempts.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     KT.state.drafts = KT.state.drafts.filter(d => d.id !== draftId);
-    KT.state.session = null; KT.state.activeReviewId = attempt.id;
+    KT.state.session = null;
+    KT.state.activeReviewId = attempt.id;
     KT.state.reviewTab = ev.keyedQuestions === 0 ? 'editor' : 'summary';
-    KT.state.reviewFilter = 'all'; KT.state.view = 'review';
-    document.body.classList.remove('in-exam'); KT.saveLocal(); KT.render();
+    if (KT.editorUI) {
+      KT.editorUI.activeSecIdx = 0;
+      const fm = attempt.examSnapshot.sections[0] && attempt.examSnapshot.sections[0].questions[0] && attempt.examSnapshot.sections[0].questions[0].marks[0];
+      KT.editorUI.activeMarkId = fm ? fm.id : null;
+    }
+    KT.state.reviewFilter = 'all';
+    KT.state.view = 'review';
+    document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed');
+    KT.saveLocal();
+    KT.render({ resetScroll: true });
+
     if (KT.CloudBridge.isGAS()) {
       await KT.CloudBridge.runSafe('saveAttempt', { attempt, detailRows: ev.detailRows });
       await KT.CloudBridge.runSafe('deleteDraft', draftId);
@@ -1051,13 +1447,16 @@
   KT.updateAttemptMeta = async function(attemptId, meta) {
     const att = KT.state.attempts.find(a => a.id === attemptId);
     if (!att || !meta) return;
-    if (meta.title != null) { att.title = String(meta.title).trim() || att.title; att.examSnapshot.title = att.title; }
     if (meta.subjectId != null) { att.subjectId = meta.subjectId; att.examSnapshot.subjectId = meta.subjectId; }
     if (meta.subject != null) { att.subject = String(meta.subject).trim() || att.subject; att.examSnapshot.subject = att.subject; }
     if (meta.materialName != null) { att.materialName = String(meta.materialName).trim(); att.examSnapshot.materialName = att.materialName; }
     if (meta.examType != null) { att.examType = String(meta.examType).trim() || att.examType; att.examSnapshot.examType = att.examType; }
     if (meta.year != null && meta.year !== '') { att.year = Number(meta.year) || att.year; att.examSnapshot.year = att.year; }
-    if (meta.session != null) { att.session = String(meta.session).trim(); att.examSnapshot.session = att.session; }
+    if (meta.session != null) {
+      const formattedRound = KT.formatRound(att.materialName, meta.session);
+      att.session = formattedRound;
+      att.examSnapshot.session = formattedRound;
+    }
     if (meta.inputMode != null) { att.inputMode = meta.inputMode; }
     if (meta.date) {
       const dt = new Date(meta.date);
@@ -1074,6 +1473,16 @@
       att.maxScore = Number(meta.maxScore);
       att.examSnapshot.maxScore = att.maxScore;
     }
+    if (meta.title != null) {
+      const t = String(meta.title).trim();
+      att.title = t || KT.buildWildcardTitle({
+        date: att.date, year: att.year, examType: att.examType,
+        materialName: att.materialName, round: att.session,
+        subject: att.subject, inputMode: att.inputMode
+      });
+      att.examSnapshot.title = att.title;
+    }
+
     KT.state.attempts.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     await KT.recalculateAttempt(att.id, false);
     KT.toast('演習情報を更新しました');
@@ -1112,7 +1521,7 @@
   };
 
   // =========================================================
-  // 11. Improved AI Scan Parser & Section/Sub-Section Applier
+  // 12. Improved AI Scan Parser & Section/Sub-Section Applier
   // =========================================================
   function extractJsonString(rawText) {
     let s = String(rawText || '').trim();
@@ -1168,10 +1577,7 @@
             answer: normVal(rm.answer)
           }));
         } else if (rq.label != null) {
-          marks = [{
-            label: normVal(rq.label),
-            answer: normVal(rq.answer)
-          }];
+          marks = [{ label: normVal(rq.label), answer: normVal(rq.answer) }];
         }
         return {
           points: Number(rq.points) || 0,
@@ -1326,7 +1732,7 @@
   };
 
   // =========================================================
-  // 12. Modals, Exports & Boot
+  // 13. Modals, Exports & Boot
   // =========================================================
   KT.openModal = function(html) {
     KT.state.modalHtml = html;
@@ -1364,9 +1770,9 @@
   };
 
   KT.exportSummaryCSV = function() {
-    const head = ['attemptId','日時','入力方式','区分','年度','回','科目','タイトル','定時得点','最終得点','満点','得点率(%)','経過秒','延長秒','回答マーク数','総マーク数','自信なし正解数'];
+    const head = ['attemptId','日時','入力方式','区分','年度','回','科目','問題集','タイトル','定時得点','最終得点','満点','得点率(%)','経過秒','延長秒','回答マーク数','総マーク数','自信なし正解数'];
     const rows = [head].concat(KT.state.attempts.map(a => [
-      a.id, a.date, a.inputMode === 'paper' ? '紙演習' : 'オンライン', a.examType, a.year, a.session, a.subject, a.title,
+      a.id, a.date, a.inputMode === 'paper' ? '紙演習' : 'オンライン', a.examType, a.year, a.session, a.subject, a.materialName || '', a.title,
       a.timedScore != null ? a.timedScore : a.score, a.score, a.maxScore,
       a.maxScore ? ((a.score / a.maxScore) * 100).toFixed(1) : '0.0',
       a.elapsedSec || 0, a.extendedSec || 0, a.answeredMarks || 0, a.totalMarks || 0, a.unsureCorrectCount || 0
@@ -1376,7 +1782,7 @@
   };
 
   KT.exportBackupJSON = function() {
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), version: '2.2', settings: KT.state.settings, attempts: KT.state.attempts, customExams: KT.state.customExams, drafts: KT.state.drafts }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), version: '2.3', settings: KT.state.settings, attempts: KT.state.attempts, customExams: KT.state.customExams, drafts: KT.state.drafts }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'kyotsu_backup_' + new Date().toISOString().slice(0,10) + '.json';
     document.body.appendChild(a); a.click(); setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
@@ -1389,7 +1795,7 @@
     reader.onload = () => {
       try {
         const d = JSON.parse(String(reader.result || '{}'));
-        if (d.settings) KT.state.settings = Object.assign({}, KT.DEFAULT_SETTINGS, d.settings);
+        if (d.settings) KT.state.settings = mergeSettings(d.settings);
         if (Array.isArray(d.attempts)) KT.state.attempts = d.attempts.map(KT.normalizeAttempt).filter(Boolean);
         if (d.customExams) {
           const nm = {}; Object.keys(d.customExams).forEach(k => { nm[k] = KT.normalizeExam(d.customExams[k]); });
@@ -1402,16 +1808,14 @@
     reader.readAsText(file);
   };
 
-  KT.render = () => { if (typeof KT.renderApp === 'function') KT.renderApp(); };
-
   KT.boot = async function() {
-    KT.loadLocal(); KT.applyVisualSettings(); KT.render();
+    KT.loadLocal(); KT.applyVisualSettings(); KT.render({ resetScroll: true });
     if (KT.CloudBridge.isGAS()) {
       const data = await KT.CloudBridge.runSafe('loadAllData');
       if (data) {
         KT.state.spreadsheetUrl = data.spreadsheetUrl || '';
         KT.state.hasGeminiKey = Boolean(data.hasGeminiKey);
-        if (data.settings) { KT.state.settings = Object.assign({}, KT.DEFAULT_SETTINGS, data.settings); KT.applyVisualSettings(); }
+        if (data.settings) { KT.state.settings = mergeSettings(data.settings); KT.applyVisualSettings(); }
         if (Array.isArray(data.attempts) && data.attempts.length) {
           KT.state.attempts = data.attempts
             .map(KT.normalizeAttempt)
