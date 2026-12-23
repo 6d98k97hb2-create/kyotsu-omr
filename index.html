@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light" data-density="normal">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="共テ OMR">
+  <title>共テ OMR — 演習＆分析</title>
+
+  <!-- PWA Manifest & Icons (GitHub Pages静的配信でiPadにも確実反映) -->
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
+
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="topBlurGuard" aria-hidden="true"></div>
+  <div id="edgePulse" aria-hidden="true"></div>
+
+  <div id="appRoot">
+    <div style="padding:48px 16px;text-align:center;color:#6b7280;font-size:14px">
+      読み込み中...
+    </div>
+  </div>
+  <div id="modalHost"></div>
+  <div id="toastBox" aria-live="polite"></div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/app-core.js"></script>
+  <script src="./js/views-main.js"></script>
+  <script src="./js/views-review.js"></script>
+
+  <script>
+    (function() {
+      'use strict';
+      function startApp() {
+        try {
+          if (!window.KT || typeof window.KT.boot !== 'function') {
+            throw new Error('JSファイルが正しく読み込まれていません（js/ フォルダのパスを確認してください）。');
+          }
+          window.KT.boot();
+        } catch (err) {
+          var root = document.getElementById('appRoot');
+          if (root) {
+            root.innerHTML =
+              '<div style="max-width:560px;margin:40px auto;padding:20px;border:1px solid #dc2626;border-radius:10px;background:#fef2f2;color:#991b1b;font-size:13px">' +
+                '<strong style="display:block;margin-bottom:6px">起動エラー</strong>' +
+                '<div>' + String(err && err.message || err) + '</div>' +
+              '</div>';
+          }
+        }
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startApp);
+      else startApp();
+    })();
+  </script>
+</body>
+</html>
