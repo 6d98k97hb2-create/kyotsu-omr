@@ -3,16 +3,34 @@
   const KT = window.KT = window.KT || {};
 
   // =========================================================
-  // 1. Root App Renderer & Topbar
+  // 1. Root App Renderer, Side Dock Class Control & Topbar
   // =========================================================
+  function shouldShowSideDock() {
+    const st = KT.state;
+    if (st.view === 'exam' && st.session && st.session.isPaperMode && st.settings.useFixedKeyboard !== false) {
+      return true;
+    }
+    if (st.view === 'review' && st.reviewTab === 'editor') {
+      if (st.editorSubMode === 'points') return true;
+      if (st.editorSubMode === 'answer' && st.settings.useFixedKeyboard !== false) return true;
+    }
+    return false;
+  }
+
   KT.renderApp = function() {
     const root = document.getElementById('appRoot');
     if (!root) return;
     const st = KT.state;
-    let html = '';
+    const hasDock = shouldShowSideDock();
+    const collapsed = st.settings.sideDockOpen === false;
 
+    document.body.classList.toggle('has-side-dock', hasDock);
+    document.body.classList.toggle('side-dock-collapsed', hasDock && collapsed);
+
+    let html = '';
     if (st.view === 'exam' && st.session) {
       html = KT.renderExamView();
+      if (hasDock) html += renderPaperSideDock(st.session);
     } else {
       html += KT.renderTopbar();
       html += '<main class="container">';
@@ -21,6 +39,9 @@
       else if (st.view === 'analysis') html += (typeof KT.renderAnalysisView === 'function' ? KT.renderAnalysisView() : '');
       else html += KT.renderHomeView();
       html += '</main>';
+      if (hasDock && typeof KT.renderReviewSideDock === 'function') {
+        html += KT.renderReviewSideDock();
+      }
     }
 
     root.innerHTML = html;
@@ -31,16 +52,14 @@
 
   KT.renderTopbar = function() {
     const st = KT.state, I = KT.ICONS;
-    const iconSvg = typeof KT.renderPwaIconSvg === 'function'
-      ? KT.renderPwaIconSvg(24, 6)
-      : I.grid(20);
+    const iconSvg = typeof KT.renderPwaIconSvg === 'function' ? KT.renderPwaIconSvg(24, 6) : I.grid(20);
 
     return (
       '<header class="topbar"><div class="topbar-inner">' +
         '<div class="brand" data-act="nav" data-view="home" style="cursor:pointer">' +
           iconSvg +
           '<strong>共テ OMR</strong>' +
-          '<span class="badge tnum" style="font-size:10.5px">v2.2</span>' +
+          '<span class="badge tnum" style="font-size:10.5px">v2.3</span>' +
         '</div>' +
 
         '<nav class="nav-tabs">' +
@@ -76,7 +95,9 @@
         '<div class="card-head"><h2 class="card-title" style="color:var(--warn)">' + I.clock(16) + ' 一時保存中の演習（' + st.drafts.length + '件）</h2></div>' +
         '<div style="display:flex;flex-direction:column;gap:8px">';
       st.drafts.forEach(d => {
-        const modeBadge = d.isPaperMode ? '<span class="badge badge-accent">紙入力</span>' : (d.isExtended ? '<span class="badge badge-warn">延長中</span>' : '<span class="badge">残 ' + KT.formatSec(d.remainingSec) + '</span>');
+        const modeBadge = d.isPaperMode
+          ? '<span class="badge badge-accent">紙入力</span>'
+          : (d.isExtended ? '<span class="badge badge-warn">延長中</span>' : '<span class="badge">残 ' + KT.formatSec(d.remainingSec) + '</span>');
         html += '<div class="flex-between" style="padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);gap:10px;flex-wrap:wrap">' +
           '<div>' +
             '<div class="flex" style="gap:6px"><strong>' + KT.esc(d.title || d.subject) + '</strong> ' + modeBadge + '</div>' +
@@ -91,7 +112,7 @@
       html += '</div></section>';
     }
 
-    // 2-2. Workbook / Quick Start / Paper Record Builder
+    // 2-2. Workbook / Paper Builder
     html += renderWorkbookBuilder();
 
     // 2-3. My Presets
@@ -101,9 +122,9 @@
       presets.forEach(p => {
         html += '<div style="padding:12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;gap:10px">' +
           '<div>' +
-            '<div class="flex-between" style="gap:6px"><strong>' + KT.esc(p.title || p.subjectName) + '</strong>' +
+            '<div class="flex-between" style="gap:6px"><strong>' + KT.esc(p.title || p.materialName || p.subjectName) + '</strong>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-act="preset-delete" data-id="' + KT.esc(p.id) + '" title="削除">' + I.trash(13) + '</button></div>' +
-            '<div class="muted tnum" style="font-size:12px;margin-top:3px">' + KT.esc(p.subjectName) + (p.materialName ? '｜' + KT.esc(p.materialName) : '') + '</div>' +
+            '<div class="muted tnum" style="font-size:12px;margin-top:3px">' + KT.esc(p.subjectName) + (p.examType ? '｜' + KT.esc(p.examType) : '') + (p.materialName ? '｜' + KT.esc(p.materialName) : '') + '</div>' +
             '<div class="sub tnum" style="font-size:11.5px;margin-top:2px">' + (p.timeLimitMin || 60) + '分 ／ ' + (p.maxScore || 100) + '点</div>' +
           '</div>' +
           '<div class="flex" style="gap:6px">' +
@@ -117,26 +138,27 @@
 
     // 2-4. Recent Attempts
     html += '<section class="card"><div class="card-head"><h2 class="card-title">' + I.check(16) + ' 最近の演習（' + st.attempts.length + '件）</h2>' +
-      (st.attempts.length ? '<button type="button" class="btn btn-sm" data-act="nav" data-view="review">履歴一覧を開く</button>' : '') +
+      (st.attempts.length ? '<button type="button" class="btn btn-sm" data-act="open-attempt-picker">' + I.search(13) + ' 全履歴を検索・一覧</button>' : '') +
     '</div>';
 
     if (!st.attempts.length) {
       html += '<p class="muted" style="margin:6px 0 0;font-size:13px">まだ履歴がありません。上のフォームまたは「過去問」から演習を開始するか、紙で解いた結果を記録してください。</p>';
     } else {
       html += '<div style="overflow-x:auto"><table class="data-table"><thead><tr>' +
-        '<th>日時</th><th>科目・タイトル</th><th>得点</th><th>時間</th><th style="text-align:right">操作</th></tr></thead><tbody>';
+        '<th>日時</th><th>タイトル・区分</th><th>得点</th><th>時間</th><th style="text-align:right">操作</th></tr></thead><tbody>';
       st.attempts.slice(0, 10).forEach(a => {
         const scText = a.keyedQuestions === 0
           ? (a.score > 0 ? ('<strong>' + a.score + '</strong>/' + a.maxScore) : '<span class="badge badge-warn">未採点</span>')
           : (a.isExtended
               ? (a.timedScore + '→<strong>' + a.score + '</strong>/' + a.maxScore)
               : ('<strong>' + a.score + '</strong>/' + a.maxScore));
+        const pBadge = KT.formatPaperBadge(a.inputMode);
         html += '<tr>' +
           '<td class="tnum sub" style="white-space:nowrap">' + KT.esc(KT.formatDateShort(a.date)) + '</td>' +
-          '<td><strong>' + KT.esc(a.title || a.subject) + '</strong>' +
+          '<td><strong>' + KT.esc(KT.getAttemptDisplayTitle(a)) + '</strong>' +
             ' <span class="badge">' + KT.esc(a.subject) + '</span>' +
-            (a.materialName ? ' <span class="badge">' + KT.esc(a.materialName) + '</span>' : '') +
-            (a.inputMode === 'paper' ? ' <span class="badge badge-accent">紙</span>' : '') +
+            (a.examType ? ' <span class="badge">' + KT.esc(KT.abbrExamType(a.year, a.examType)) + '</span>' : '') +
+            (pBadge && !String(a.title || '').includes(pBadge) ? ' <span class="badge badge-accent">' + KT.esc(pBadge) + '</span>' : '') +
             (a.isExtended ? ' <span class="badge badge-warn">延長</span>' : '') +
           '</td>' +
           '<td class="tnum" style="white-space:nowrap">' + scText + '</td>' +
@@ -151,27 +173,54 @@
     return html;
   };
 
+  function getWbAutoTitlePreview(inputMode) {
+    const f = KT.state.wbForm;
+    const sub = KT.getSubject(f.subjectId);
+    const subName = sub.isCustom ? (String(f.customSubjectName || '').trim() || 'その他') : sub.name;
+    return KT.buildWildcardTitle({
+      date: new Date().toISOString(),
+      year: new Date().getFullYear(),
+      examType: f.examType || '市販問題集',
+      materialName: f.materialName || '',
+      round: f.roundNum || '',
+      subject: subName,
+      inputMode: inputMode
+    });
+  }
+
   function renderWorkbookBuilder() {
     const st = KT.state, f = st.wbForm, I = KT.ICONS;
     const sub = KT.getSubject(f.subjectId);
     const catSubjects = KT.SUBJECTS.filter(s => s.cat === f.cat);
+    const matMeta = KT.getMaterialMeta(f.materialName);
+    const suggestions = KT.getMaterialSuggestions(f.materialName);
+    const formattedRound = KT.formatRound(f.materialName, f.roundNum);
+    const autoPreviewOnline = getWbAutoTitlePreview('online');
+    const autoPreviewPaper = getWbAutoTitlePreview('paper');
 
     let html = '<section class="card"><div class="card-head"><div>' +
-      '<h2 class="card-title">' + I.fileText(16) + ' 問題集・模試の演習 ／ 紙演習の記録</h2>' +
-      '<p class="muted" style="font-size:12px;margin:3px 0 0">オンライン本番演習と、紙のマークシートで解いた結果の後入力のどちらも選べます。</p>' +
+      '<h2 class="card-title">' + I.fileText(16) + ' 問題集・講習・模試の演習 ／ 紙演習の記録</h2>' +
+      '<p class="muted" style="font-size:12px;margin:3px 0 0">オンライン本番演習と、紙マークシートの一括入力（固定キーボード対応）を選べます。</p>' +
     '</div></div>';
 
     // Category chips
-    html += '<div class="chip-row" style="margin-bottom:10px">' +
+    html += '<div class="chip-row" style="margin-bottom:8px">' +
       KT.SUBJECT_CATEGORIES.map(c =>
         '<button type="button" class="chip ' + (f.cat === c.id ? 'on' : '') + '" data-act="wb-cat" data-cat="' + c.id + '">' + KT.esc(c.name) + '</button>'
       ).join('') +
     '</div>';
 
     // Subject chips
-    html += '<div class="chip-row" style="margin-bottom:14px">' +
+    html += '<div class="chip-row" style="margin-bottom:10px">' +
       catSubjects.map(s =>
         '<button type="button" class="chip ' + (f.subjectId === s.id ? 'on' : '') + '" data-act="wb-sub" data-id="' + s.id + '">' + KT.esc(s.name) + '</button>'
+      ).join('') +
+    '</div>';
+
+    // Exam Type chips (including 講習 / 突破S)
+    html += '<div class="chip-row" style="margin-bottom:14px"><span class="muted" style="font-size:11.5px;align-self:center;font-weight:700">区分:</span>' +
+      KT.EXAM_TYPES.map(t =>
+        '<button type="button" class="chip ' + ((f.examType || '市販問題集') === t ? 'on' : '') + '" data-act="wb-type" data-val="' + KT.esc(t) + '">' + KT.esc(t) + '</button>'
       ).join('') +
     '</div>';
 
@@ -179,12 +228,28 @@
     html += '<div class="grid-3">';
     if (sub.isCustom) {
       html += '<div><label class="field-label">自由科目名</label>' +
-        '<input class="input" data-wb="customSubjectName" value="' + KT.esc(f.customSubjectName) + '" placeholder="例：英語外部試験・大学別模試"></div>';
+        '<input class="input" data-wb="customSubjectName" value="' + KT.esc(f.customSubjectName) + '" placeholder="例：大学別模試"></div>';
     }
-    html += '<div><label class="field-label">問題集・模試名（任意）</label>' +
-      '<input class="input" data-wb="materialName" value="' + KT.esc(f.materialName) + '" placeholder="例：共テ 黒本 / 全統プレ"></div>';
-    html += '<div><label class="field-label">演習タイトル（空欄で自動命名）</label>' +
-      '<input class="input" data-wb="title" value="' + KT.esc(f.title) + '" placeholder="例：第1回 / 2025本試"></div>';
+    html += '<div><label class="field-label">問題集・教材名' + (matMeta.abbr ? ' <span class="badge badge-accent">略称: ' + KT.esc(matMeta.abbr) + '</span>' : '') + '</label>' +
+      '<input class="input" data-wb="materialName" value="' + KT.esc(f.materialName) + '" placeholder="入力すると過去ログ候補を表示">' +
+      '<div id="wbMatSuggest" class="suggest-bar">' +
+        suggestions.map(it =>
+          '<button type="button" class="suggest-chip ' + (f.materialName === it.name ? 'on' : '') + '" data-act="wb-mat-chip" data-val="' + KT.esc(it.name) + '">' +
+            KT.esc(it.name) + (it.abbr && it.abbr !== it.name ? (' (' + KT.esc(it.abbr) + ')') : '') +
+            ((it.unitPrefix || it.unitSuffix) ? (' [' + KT.esc(it.unitPrefix + 'n' + it.unitSuffix) + ']') : '') +
+          '</button>'
+        ).join('') +
+      '</div></div>';
+
+    const unitHint = (matMeta.unitPrefix || matMeta.unitSuffix)
+      ? ('固定単位: ' + matMeta.unitPrefix + 'n' + matMeta.unitSuffix)
+      : '数字または回次名（例: 3 / 本試）';
+    html += '<div><label class="field-label">回次・講数（' + KT.esc(unitHint) + '）</label>' +
+      '<input class="input tnum" data-wb="roundNum" value="' + KT.esc(f.roundNum || '') + '" placeholder="例：3">' +
+      '<div id="wbRoundPreview" class="muted tnum" style="font-size:11.5px;margin-top:4px">' +
+        (formattedRound ? ('適用結果: <strong>' + KT.esc(formattedRound) + '</strong>（数値: ' + KT.esc(KT.extractRoundNum(f.roundNum) || '—') + '）') : '※設定の教材辞書で教材ごとの単位を固定できます') +
+      '</div></div>';
+
     html += '<div><label class="field-label">マーク列プリセット</label>' +
       '<select class="select" data-change="wb-cols">' +
       Object.values(KT.COL_PRESETS).map(p =>
@@ -192,19 +257,22 @@
       ).join('') + '</select></div>';
     html += '</div>';
 
-    // Material quick chips
-    if (Array.isArray(st.settings.materialChips) && st.settings.materialChips.length) {
-      html += '<div class="chip-row mt-2"><span class="muted" style="font-size:11.5px;align-self:center">教材候補:</span>' +
-        st.settings.materialChips.map(mc =>
-          '<button type="button" class="chip ' + (f.materialName === mc ? 'on' : '') + '" data-act="wb-mat-chip" data-val="' + KT.esc(mc) + '">' + KT.esc(mc) + '</button>'
-        ).join('') + '</div>';
-    }
+    // Individual Title Override + Wildcard Auto Preview
+    html += '<div class="mt-3">' +
+      '<label class="field-label">演習名（空欄でワイルドカード自動生成・手入力で個別指定可）</label>' +
+      '<input class="input" data-wb="title" value="' + KT.esc(f.title) + '" placeholder="' + KT.esc(autoPreviewOnline) + '">' +
+      '<div id="wbTitlePreview" class="muted" style="font-size:11.5px;margin-top:4px">' +
+        '自動命名プレビュー：オンライン <strong>' + KT.esc(autoPreviewOnline) + '</strong> ／ 紙記録 <strong>' + KT.esc(autoPreviewPaper) + '</strong>' +
+      '</div></div>';
 
     // Structure & Time/MaxScore
     html += '<div class="grid-4 mt-3">';
     if (sub.numbering === 'katakana') {
-      html += '<div style="grid-column:span 2"><label class="field-label">各大問のマーク数（カンマ区切り・カタカナ自動採番）</label>' +
-        '<input class="input tnum" data-wb="secCountsText" value="' + KT.esc(f.secCountsText) + '" placeholder="例：15,16,15,14"></div>';
+      const parsedPat = KT.parseSectionPattern(f.secCountsText, sub.defaultSecPattern);
+      const patPreview = parsedPat.map((n, i) => '第' + (i + 1) + '問:' + n + '欄(〜' + KT.kanaAt(n - 1) + ')').join(' / ');
+      html += '<div style="grid-column:span 2"><label class="field-label">各大問のマーク数（数値 または 末尾カタカナで指定可）</label>' +
+        '<input class="input tnum" data-wb="secCountsText" value="' + KT.esc(f.secCountsText) + '" placeholder="例：15,16,15,14 または ソ,タ,ソ,セ">' +
+        '<div id="wbSecPatPreview" class="muted tnum" style="font-size:11.5px;margin-top:4px">' + KT.esc(patPreview) + '</div></div>';
     } else if (sub.numbering === 'dual_serial') {
       html += '<div><label class="field-label">第1科目名 / 欄数</label><div class="flex" style="gap:4px">' +
         '<input class="input" style="flex:1" data-wb="subAName" value="' + KT.esc(f.subAName) + '">' +
@@ -233,35 +301,45 @@
     return html;
   }
 
-  function buildExamFromWbForm(overrideForm) {
+  function buildExamFromWbForm(overrideForm, inputMode) {
     const f = overrideForm || KT.state.wbForm;
     const sub = KT.getSubject(f.subjectId);
     const subName = sub.isCustom ? (String(f.customSubjectName || '').trim() || 'その他') : sub.name;
     const cols = (KT.COL_PRESETS[f.colsKey] || KT.COL_PRESETS.gen10).cols.slice();
-    const title = String(f.title || '').trim() || (f.materialName ? (f.materialName + ' ' + subName) : (subName + ' 演習'));
+    const examType = f.examType || '市販問題集';
+    const roundStr = KT.formatRound(f.materialName || '', f.roundNum || '');
+    const manualTitle = String(f.title || '').trim();
+    const title = manualTitle || KT.buildWildcardTitle({
+      date: new Date().toISOString(),
+      year: new Date().getFullYear(),
+      examType: examType,
+      materialName: f.materialName || '',
+      round: f.roundNum || '',
+      subject: subName,
+      inputMode: inputMode || 'online'
+    });
 
     let exam;
     if (sub.numbering === 'katakana') {
-      const pattern = String(f.secCountsText || '15,15,15,15')
-        .split(/[,、\s]+/).map(x => parseInt(x, 10)).filter(n => n > 0 && n <= 60);
+      const pattern = KT.parseSectionPattern(f.secCountsText, sub.defaultSecPattern);
       exam = KT.buildKatakanaExam({
-        examType: '市販問題集', materialName: f.materialName || '', title,
+        examType, materialName: f.materialName || '', session: roundStr, title,
         subjectId: sub.id, subjectName: subName,
         timeLimitMin: Number(f.timeLimitMin) || sub.defaultTime,
         maxScore: Number(f.maxScore) || sub.defaultMax,
-        cols, secPattern: pattern.length ? pattern : sub.defaultSecPattern,
+        cols, secPattern: pattern,
         selectableFrom: sub.selectableFrom || 0, selectNeed: sub.selectNeed || 0
       });
     } else if (sub.numbering === 'dual_serial') {
       exam = KT.buildDualBasicExam({
-        examType: '市販問題集', materialName: f.materialName || '', title,
+        examType, materialName: f.materialName || '', session: roundStr, title,
         subAName: f.subAName || '物基', subBName: f.subBName || '化基',
         marksA: Number(f.marksA) || 16, marksB: Number(f.marksB) || 16,
         timeLimitMin: Number(f.timeLimitMin) || 60, maxScore: Number(f.maxScore) || 100, cols
       });
     } else {
       exam = KT.buildSerialExam({
-        examType: '市販問題集', materialName: f.materialName || '', title,
+        examType, materialName: f.materialName || '', session: roundStr, title,
         subjectId: sub.id, subjectName: subName,
         totalMarks: Number(f.totalMarks) || sub.defaultMarks,
         timeLimitMin: Number(f.timeLimitMin) || sub.defaultTime,
@@ -343,27 +421,28 @@
   };
 
   // =========================================================
-  // 4. Live Exam & Paper Record View
+  // 4. Live Exam & Paper Record View + Fixed Keyboard Side Dock
   // =========================================================
   KT.renderExamView = function() {
     const st = KT.state, ses = st.session, ex = ses.exam, I = KT.ICONS;
     const counts = KT.getExamCounts(ex, ses.selectedOptionalSecs);
     const ansCount = Object.keys(ses.answers || {}).length;
     const isPaper = Boolean(ses.isPaperMode);
+    const isPartialEdit = Boolean(ses.editingAttemptId);
 
-    // Top Exam Bar
     let html = '<header class="exam-bar"><div class="flex-between" style="max-width:1160px;margin:0 auto;padding:8px 12px;gap:8px;flex-wrap:wrap">' +
       '<div class="flex" style="gap:8px;min-width:0">' +
         '<strong style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px">' + KT.esc(ex.title || ex.subject) + '</strong>' +
-        (isPaper ? '<span class="badge badge-accent">紙演習記録</span>' : '') +
+        (isPartialEdit ? '<span class="badge badge-warn">部分修正中</span>' : (isPaper ? '<span class="badge badge-accent">紙演習記録</span>' : '')) +
         '<span class="badge tnum">' + ansCount + ' / ' + counts.mCount + '</span>' +
       '</div>';
 
     if (isPaper) {
       html += '<div class="flex" style="gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-sm ' + (st.settings.useFixedKeyboard !== false ? 'btn-primary' : '') + '" data-act="toggle-fixed-kb">' + I.keyboard(14) + ' 固定KB</button>' +
         '<button type="button" class="btn btn-sm ' + (ses.toolDrawerOpen ? 'btn-primary' : '') + '" data-act="exam-toggle-drawer">' + I.sliders(14) + ' 調整</button>' +
-        '<button type="button" class="btn btn-sm" data-act="exam-save-draft">' + I.save(14) + ' 一時保存</button>' +
-        '<button type="button" class="btn btn-primary btn-sm" data-act="exam-finish-confirm">' + I.check(14) + ' 記録を保存・採点</button>' +
+        '<button type="button" class="btn btn-sm" data-act="exam-save-draft">' + (isPartialEdit ? I.x(14) + ' 戻る' : I.save(14) + ' 一時保存') + '</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-act="exam-finish-confirm">' + I.check(14) + (isPartialEdit ? ' 修正を保存・再採点' : ' 記録を保存・採点') + '</button>' +
       '</div>';
     } else {
       const mode = st.settings.timerDisplay || 'remain';
@@ -380,9 +459,8 @@
 
     html += '<main class="container" style="padding-top:12px">';
 
-    // Paper Mode Meta Input Bar
     if (isPaper) {
-      html += '<section class="card" style="padding:12px 14px;border-color:var(--accent);background:var(--accent-soft)">' +
+      html += '<section class="card" style="padding:12px 14px;border-color:' + (isPartialEdit ? 'var(--warn-border)' : 'var(--accent)') + ';background:' + (isPartialEdit ? 'var(--warn-bg)' : 'var(--accent-soft)') + '">' +
         '<div class="grid-3" style="gap:10px">' +
           '<div><label class="field-label">実施日時</label>' +
             '<input class="input tnum" type="datetime-local" data-paper="paperDate" value="' + KT.esc(ses.paperDate || KT.toDatetimeLocal(new Date())) + '"></div>' +
@@ -391,11 +469,14 @@
           '<div><label class="field-label">延長時間（分・なしは0）</label>' +
             '<input class="input tnum" type="number" min="0" max="180" data-paper="paperExtendedMin" value="' + KT.esc(ses.paperExtendedMin || 0) + '"></div>' +
         '</div>' +
-        '<div class="muted" style="font-size:11.5px;margin-top:6px">紙の解答用紙を見ながらマークを入力してください（PCキーボード入力・保留/自信なしフラグ・+5欄追加も使えます）。</div>' +
+        '<div class="muted" style="font-size:11.5px;margin-top:6px">' +
+          (isPartialEdit
+            ? '修正したい欄だけタップまたは右の固定キーボードで打ち替えて「修正を保存・再採点」を押してください。'
+            : '右の固定キーボードを使うと自動で次問へ進み、大問・中問(A/B)区切りや合同(Enter確定)も入力しながら組めます。') +
+        '</div>' +
       '</section>';
     }
 
-    // Tool Drawer (Filter / Add Marks / Columns / Optional Sections / Draft / Abandon)
     if (ses.toolDrawerOpen) {
       html += '<section class="card exam-drawer" style="padding:12px 14px">' +
         '<div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
@@ -407,7 +488,7 @@
           '</div>' +
           '<div class="flex" style="gap:6px">' +
             '<button type="button" class="btn btn-xs" data-act="exam-add-marks" data-cnt="5">' + I.plus(12) + ' +5欄追加</button>' +
-            '<button type="button" class="btn btn-xs" data-act="exam-save-draft">' + I.save(12) + ' 一時保存</button>' +
+            '<button type="button" class="btn btn-xs" data-act="exam-save-draft">' + I.save(12) + (isPartialEdit ? ' キャンセル' : ' 一時保存') + '</button>' +
             '<button type="button" class="btn btn-danger btn-xs" data-act="exam-abandon">' + I.trash(12) + ' 破棄</button>' +
           '</div>' +
         '</div>' +
@@ -420,7 +501,6 @@
       '</section>';
     }
 
-    // Optional Section Selector (Math 2BC etc.)
     if (ex.selectableFrom && ex.selectNeed) {
       const optSecs = ex.sections.filter(s => s.required === false);
       if (optSecs.length) {
@@ -434,7 +514,6 @@
       }
     }
 
-    // Section Tabs (supports Major & Sub-sections like 第3問 A / B)
     if (ex.sections.length > 1) {
       if (ses.activeSecIdx >= ex.sections.length) ses.activeSecIdx = 0;
       html += '<div class="sec-tabs">' + ex.sections.map((sec, idx) => {
@@ -448,7 +527,6 @@
       ses.activeSecIdx = 0;
     }
 
-    // OMR Sheet Table
     const sec = ex.sections[ses.activeSecIdx] || ex.sections[0];
     if (sec) {
       html += '<div class="omr-wrap"><div class="omr-scroll"><table class="omr-table"><thead><tr>' +
@@ -458,7 +536,7 @@
       '</tr></thead><tbody>';
 
       let rowNum = 0, renderedRows = 0;
-      sec.questions.forEach(q => q.marks.forEach(m => {
+      sec.questions.forEach(q => q.marks.forEach((m, mIdx) => {
         rowNum++;
         const uVal = ses.answers[m.id] || '';
         const flg = Number(ses.flags[m.id] || 0);
@@ -466,13 +544,16 @@
         if (ses.filterMode === 'flagged' && !flg) return;
         renderedRows++;
 
+        const inCompound = ses.compoundMode && (ses.compoundIds || []).includes(m.id);
         const rowCls = ['omr-row', rowNum % 5 === 0 ? 'anchor-5' : '', ses.lastMarkId === m.id ? 'active-row' : ''].filter(Boolean).join(' ');
         const flgBtn = flg === 1
           ? '<span style="color:var(--warn)" title="保留">' + I.flag(14) + '</span>'
           : (flg === 2 ? '<span style="color:var(--purple)" title="自信なし">' + I.help(14) + '</span>' : '<span class="muted" style="opacity:0.35">・</span>');
 
-        html += '<tr class="' + rowCls + '" data-mark-row="' + KT.esc(m.id) + '">' +
-          '<td class="omr-qno tnum">' + KT.esc(m.label) + '</td>';
+        html += '<tr class="' + rowCls + '" data-mark-row="' + KT.esc(m.id) + '" style="' + (inCompound ? 'background:var(--purple-soft)' : '') + '">' +
+          '<td class="omr-qno tnum" data-act="omr-focus" data-mid="' + KT.esc(m.id) + '" style="cursor:pointer">' +
+            KT.esc(m.label) + (q.marks.length > 1 && mIdx === 0 ? '<span style="font-size:9px;color:var(--accent)">●</span>' : '') +
+          '</td>';
         ex.sheetCols.forEach(col => {
           const isMarked = uVal === col;
           html += '<td class="omr-cell tnum ' + (isMarked ? 'marked' : '') + '" data-act="omr-mark" data-mid="' + KT.esc(m.id) + '" data-val="' + KT.esc(col) + '">' + KT.esc(col) + '</td>';
@@ -486,7 +567,6 @@
       }
       html += '</tbody></table></div></div>';
 
-      // Bottom quick controls (Prev/Next Section + Add 5 Marks)
       html += '<div class="flex-between mt-3" style="gap:8px;flex-wrap:wrap">' +
         '<div class="flex" style="gap:6px">' +
           (ses.activeSecIdx > 0 ? '<button type="button" class="btn btn-sm" data-act="exam-sec-tab" data-idx="' + (ses.activeSecIdx - 1) + '">' + I.chevronLeft(14) + ' 前の大問</button>' : '') +
@@ -498,10 +578,8 @@
 
     html += '</main>';
 
-    // Phase Overlays (Online Exam Only)
-    if (!isPaper && ses.phase === 'standby') {
-      html += renderStandbyOverlay(ses, counts);
-    } else if (!isPaper && ses.phase === 'countdown') {
+    if (!isPaper && ses.phase === 'standby') html += renderStandbyOverlay(ses, counts);
+    else if (!isPaper && ses.phase === 'countdown') {
       html += '<div class="modal-backdrop"><div class="modal-box" style="max-width:340px;text-align:center;padding:32px 20px">' +
         '<div class="muted" style="font-size:13px;font-weight:700">開始まで</div>' +
         '<div id="countdownNum" class="tnum" style="font-size:72px;font-weight:900;line-height:1.1;color:var(--accent);margin:8px 0">' + ses.countdownVal + '</div>' +
@@ -536,6 +614,71 @@
     return html;
   };
 
+  function renderPaperSideDock(ses) {
+    const st = KT.state, I = KT.ICONS, ex = ses.exam;
+    const collapsed = st.settings.sideDockOpen === false;
+    const sec = ex.sections[ses.activeSecIdx] || ex.sections[0];
+    const allMarks = [];
+    if (sec) sec.questions.forEach(q => q.marks.forEach(m => allMarks.push(m)));
+    let curMark = allMarks.find(m => m.id === ses.lastMarkId) || allMarks[0];
+    if (curMark) ses.lastMarkId = curMark.id;
+    const curVal = curMark ? (ses.answers[curMark.id] || '') : '';
+    const compCnt = (ses.compoundIds || []).length;
+
+    return (
+      '<aside class="kt-side-dock ' + (collapsed ? 'collapsed' : '') + '">' +
+        '<div class="kt-side-dock-head">' +
+          '<button type="button" class="btn btn-ghost btn-xs" data-act="dock-toggle" title="サイドバー開閉">' +
+            (collapsed ? I.chevronLeft(15) : I.chevronRight(15)) +
+          '</button>' +
+          (!collapsed ? '<strong style="font-size:12.5px">紙入力キーボード</strong>' : '') +
+          (!collapsed ? '<button type="button" class="btn btn-ghost btn-xs tnum" data-act="dock-resize" title="幅切替">幅:' + (st.sideDockWidth || 296) + '</button>' : '') +
+        '</div>' +
+        '<div class="kt-side-dock-body">' +
+          '<div class="kt-dock-status flex-between">' +
+            '<div><span class="muted">' + KT.esc(sec ? sec.title : '') + '</span> <strong class="tnum" style="font-size:15px">問' + KT.esc(curMark ? curMark.label : '—') + '</strong></div>' +
+            '<span class="badge badge-accent tnum" style="font-size:14px">' + KT.esc(curVal || '未') + '</span>' +
+          '</div>' +
+
+          // Mark value keys (auto-advance + center scroll)
+          '<div class="kt-kb-grid">' +
+            ex.sheetCols.map(c =>
+              '<button type="button" class="kt-kb-key tnum ' + (curVal === c ? 'active' : '') + '" data-act="paper-kb-val" data-val="' + KT.esc(c) + '">' + KT.esc(c) + '</button>'
+            ).join('') +
+          '</div>' +
+
+          // Navigation & Clear / Flag
+          '<div class="kt-kb-grid">' +
+            '<button type="button" class="kt-kb-key accent-soft" data-act="paper-kb-prev">← 戻る</button>' +
+            '<button type="button" class="kt-kb-key accent-soft" data-act="paper-kb-next">次へ →</button>' +
+            '<button type="button" class="kt-kb-key" style="font-size:12.5px" data-act="paper-kb-flag">印フラグ</button>' +
+            '<button type="button" class="kt-kb-key" style="font-size:12.5px" data-act="paper-kb-clear">消去</button>' +
+          '</div>' +
+
+          // Section Split Lane (大問区切り / 中問A/B区切り)
+          '<div style="padding-top:6px;border-top:1px solid var(--border)">' +
+            '<div class="muted" style="font-size:11px;margin-bottom:5px;font-weight:700">この位置からセクション区切り</div>' +
+            '<div class="grid-2" style="gap:6px">' +
+              '<button type="button" class="kt-kb-key warn-soft" data-act="paper-kb-split" data-mode="major">' + I.scissors(13) + ' 大問区切り</button>' +
+              '<button type="button" class="kt-kb-key purple-soft" data-act="paper-kb-split" data-mode="sub">' + I.scissors(13) + ' 中問(A/B)</button>' +
+            '</div>' +
+          '</div>' +
+
+          // Compound (Enter確定) Lane
+          '<div style="padding-top:6px;border-top:1px solid var(--border)">' +
+            '<div class="flex-between" style="margin-bottom:6px">' +
+              '<span style="font-size:11.5px;font-weight:700">合同(完答) Enter確定</span>' +
+              '<button type="button" class="chip ' + (ses.compoundMode ? 'on' : '') + '" data-act="paper-kb-compound-toggle">' + (ses.compoundMode ? 'ON' : 'OFF') + '</button>' +
+            '</div>' +
+            (ses.compoundMode
+              ? '<button type="button" class="kt-kb-key primary" style="width:100%" data-act="paper-kb-compound-commit">Enter：ここまでの ' + compCnt + '欄を1問で確定</button>'
+              : '<div class="muted" style="font-size:11px">ONにすると複数桁マークを1問（完答）としてEnterで区切れます</div>') +
+          '</div>' +
+        '</div>' +
+      '</aside>'
+    );
+  }
+
   function renderStandbyOverlay(ses, counts) {
     const st = KT.state, ex = ses.exam, I = KT.ICONS;
     const soundOn = Boolean(st.settings.soundEnabled);
@@ -564,18 +707,29 @@
   }
 
   // =========================================================
-  // 5. Settings Modal (Inline SVG Icon 03 + Safe Delegation)
+  // 5. Settings Modal (ISO Date / Wildcard / Material Registry / GAS API)
   // =========================================================
   KT.openSettingsModal = function() {
     const st = KT.state, s = st.settings, I = KT.ICONS;
     const mySet = new Set(s.mySubjects || []);
     const iconSvg = typeof KT.renderPwaIconSvg === 'function' ? KT.renderPwaIconSvg(44, 11) : I.grid(32);
+    const nowIso = new Date().toISOString();
+    const curDateFmt = s.dateFormat || 'YYYY/MM/DD';
+    const curDtFmt = s.datetimeFormat || 'YYYY/MM/DD HH:mm';
+    const datePreview = typeof KT.formatDateCustom === 'function' ? KT.formatDateCustom(nowIso, curDateFmt) : KT.formatDateOnly(nowIso);
+    const dtPreview = typeof KT.formatDateCustom === 'function' ? KT.formatDateCustom(nowIso, curDtFmt) : KT.formatDateShort(nowIso);
+    const sampleTitle = KT.buildWildcardTitle({
+      date: nowIso, year: new Date().getFullYear(), examType: '突破S',
+      materialName: '突破S', round: '3', subject: '数学ⅠA', inputMode: 'paper'
+    });
+    const reg = s.materialRegistry || {};
+    const regNames = Object.keys(reg);
 
     const body = (
       '<div style="display:flex;flex-direction:column;gap:16px">' +
         '<div class="flex" style="gap:12px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)">' +
           iconSvg +
-          '<div><strong>共テ OMR — 演習＆分析 v2.2</strong>' +
+          '<div><strong>共テ OMR — 演習＆分析 v2.3</strong>' +
             '<div class="muted" style="font-size:12px">Gemini APIキー: ' + (st.hasGeminiKey ? '<span style="color:var(--ok);font-weight:700">設定済</span>' : '未設定（GASスクリプトプロパティ）') + '</div></div>' +
         '</div>' +
 
@@ -594,22 +748,105 @@
           '</div>' +
         '</div>' +
 
-        // Exam Behavior Switches
+        // Input UX Switches
         '<div style="display:flex;flex-direction:column;gap:8px">' +
-          '<div class="switch-row"><div class="switch-meta"><strong>マーク後に次行へ自動スクロール</strong><span>連続マークを快適にする</span></div>' +
+          '<div class="switch-row"><div class="switch-meta"><strong>マーク後に次行を画面中央へ自動スクロール</strong><span>OFFなら押下位置を厳密に維持（最上部に戻りません）</span></div>' +
             '<label class="sw"><input type="checkbox" data-setting="autoScroll" ' + (s.autoScroll ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
-          '<div class="switch-row"><div class="switch-meta"><strong>上書き保護</strong><span>既存マークの誤タップ変更を防ぐ</span></div>' +
+          '<div class="switch-row"><div class="switch-meta"><strong>固定マークキーボード（独立伸縮サイドバー）</strong><span>正答入力・紙演習で自動次送り＋大問/中問区切りキーを表示</span></div>' +
+            '<label class="sw"><input type="checkbox" data-setting="useFixedKeyboard" ' + (s.useFixedKeyboard !== false ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
+          '<div class="switch-row"><div class="switch-meta"><strong>配点テンキーを1桁で自動送り</strong><span>0〜9タップで即次問へ（Shift+Tab／戻るボタン対応）</span></div>' +
+            '<label class="sw"><input type="checkbox" data-setting="oneDigitNumpad" ' + (s.oneDigitNumpad !== false ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
+          '<div class="switch-row"><div class="switch-meta"><strong>上書き保護</strong><span>オンライン演習中の誤タップ変更を防ぐ</span></div>' +
             '<label class="sw"><input type="checkbox" data-setting="overwriteGuard" ' + (s.overwriteGuard ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
-          '<div class="switch-row"><div class="switch-meta"><strong>開始前5秒カウントダウン</strong><span>問題冊子を開く猶予を作る</span></div>' +
-            '<label class="sw"><input type="checkbox" data-setting="countdown5s" ' + (s.countdown5s ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
-          '<div class="switch-row"><div class="switch-meta"><strong>演習中の画面スリープ防止</strong><span>Wake Lock対応ブラウザで常時点灯</span></div>' +
-            '<label class="sw"><input type="checkbox" data-setting="wakeLock" ' + (s.wakeLock ? 'checked' : '') + '><span class="sw-track"></span></label></div>' +
+          '<div class="switch-row"><div class="switch-meta"><strong>開始前5秒カウントダウン / 画面スリープ防止</strong><span>演習体験の調整</span></div>' +
+            '<div class="flex" style="gap:10px">' +
+              '<label class="flex" style="font-size:12px;gap:4px"><input type="checkbox" data-setting="countdown5s" ' + (s.countdown5s ? 'checked' : '') + '> 5秒</label>' +
+              '<label class="flex" style="font-size:12px;gap:4px"><input type="checkbox" data-setting="wakeLock" ' + (s.wakeLock ? 'checked' : '') + '> 常時点灯</label>' +
+            '</div></div>' +
           '<div class="switch-row"><div class="switch-meta"><strong>通知音（原則無音）</strong><span>自習室等での誤鳴動防止のため通常OFF</span></div>' +
             '<button type="button" class="btn btn-xs ' + (s.soundEnabled ? 'btn-danger' : '') + '" data-act="toggle-sound">' + (s.soundEnabled ? I.volumeOn(13) + ' 音あり（OFFにする）' : I.volumeOff(13) + ' 無音（ONにする）') + '</button></div>' +
         '</div>' +
 
+        // ISO Custom Date Format Settings
+        '<div style="padding-top:10px;border-top:1px solid var(--border)">' +
+          '<div class="field-label">日付・時刻フォーマット（ISO 8601準拠カスタム）</div>' +
+          '<div class="grid-2" style="gap:8px">' +
+            '<div><label class="muted" style="font-size:11px">日付形式（{date}）</label>' +
+              '<input id="setDateFmt" class="input tnum" value="' + KT.esc(curDateFmt) + '" data-change="set-date-fmt" placeholder="YYYY-MM-DD / YYMMDD">' +
+              '<div class="muted tnum" style="font-size:11.5px;margin-top:3px">例: <strong>' + KT.esc(datePreview) + '</strong></div></div>' +
+            '<div><label class="muted" style="font-size:11px">日時形式（{datetime}・一覧表示）</label>' +
+              '<input id="setDtFmt" class="input tnum" value="' + KT.esc(curDtFmt) + '" data-change="set-dt-fmt" placeholder="YYYY/MM/DD HH:mm">' +
+              '<div class="muted tnum" style="font-size:11.5px;margin-top:3px">例: <strong>' + KT.esc(dtPreview) + '</strong></div></div>' +
+          '</div>' +
+          '<div class="chip-row mt-2">' +
+            (KT.DATE_FORMAT_PRESETS || []).map(p =>
+              '<button type="button" class="chip tnum" data-act="apply-date-preset" data-fmt="' + KT.esc(p.fmt) + '">' + KT.esc(p.label) + '</button>'
+            ).join('') +
+          '</div>' +
+          '<details style="margin-top:8px;font-size:11.5px"><summary class="muted" style="cursor:pointer">書式トークン対応表を見る（YYYY / YY / MM / DD / HH / mm / ddd / Z 等）</summary>' +
+            '<div style="margin-top:6px;padding:8px;border-radius:6px;background:var(--surface-2);line-height:1.65" class="tnum">' +
+              '<code>YYYY</code>=4桁年, <code>YY</code>=2桁年, <code>MM</code>/<code>M</code>=月, <code>DD</code>/<code>D</code>=日, ' +
+              '<code>HH</code>/<code>H</code>=時(24h), <code>mm</code>/<code>m</code>=分, <code>ss</code>=秒, ' +
+              '<code>ddd</code>=曜(水), <code>EEE</code>=曜(Wed), <code>Z</code>=+09:00, <code>[文字]</code>=そのまま出力。<br>' +
+              'ワイルドカード内で <code>{date:YYMMDD}</code> や <code>{date:YYYY.MM.DD}</code> のように個別書式も使えます。' +
+            '</div>' +
+          '</details>' +
+        '</div>' +
+
+        // Wildcard Title Template & Paper Badge Format
+        '<div style="padding-top:10px;border-top:1px solid var(--border)">' +
+          '<div class="field-label">演習名ワイルドカード ＆ 紙演習バッジ形式</div>' +
+          '<input id="setTitleTpl" class="input tnum" value="' + KT.esc(s.titleTemplate || '{paper}{mat} {round} {subject}') + '" data-change="set-title-tpl">' +
+          '<div class="muted" style="font-size:11.5px;margin-top:4px">プレビュー例: <strong>' + KT.esc(sampleTitle) + '</strong></div>' +
+          '<div class="chip-row mt-2">' +
+            ['{paper}','{date}','{date:YYMMDD}','{datetime}','{type}','{material}','{mat}','{round}','{roundNum}','{subject}','{year}'].map(tk =>
+              '<button type="button" class="chip tnum" data-act="insert-tpl-token" data-tok="' + KT.esc(tk) + '">' + KT.esc(tk) + '</button>'
+            ).join('') +
+          '</div>' +
+          '<div class="chip-row mt-2"><span class="muted" style="font-size:11px;align-self:center">テンプレ候補:</span>' +
+            (KT.TITLE_TEMPLATE_PRESETS || []).map(p =>
+              '<button type="button" class="btn btn-xs" data-act="apply-title-preset" data-tpl="' + KT.esc(p.tpl) + '">' + KT.esc(p.label) + '</button>'
+            ).join('') +
+          '</div>' +
+          '<div class="grid-2 mt-2" style="gap:8px">' +
+            '<div><label class="muted" style="font-size:11px">紙演習バッジ（{paper}）</label>' +
+              '<select class="select" data-change="set-paper-badge-mode">' +
+                '<option value="bracket" ' + ((s.paperBadgeMode || 'bracket') === 'bracket' ? 'selected' : '') + '>[紙]</option>' +
+                '<option value="paren" ' + (s.paperBadgeMode === 'paren' ? 'selected' : '') + '>（紙）</option>' +
+                '<option value="none" ' + (s.paperBadgeMode === 'none' ? 'selected' : '') + '>非表示</option>' +
+                '<option value="custom" ' + (s.paperBadgeMode === 'custom' ? 'selected' : '') + '>カスタム文字</option>' +
+              '</select></div>' +
+            '<div><label class="muted" style="font-size:11px">カスタム文字（例: P: / 紙-）</label>' +
+              '<input class="input" data-change="set-paper-badge-custom" value="' + KT.esc(s.paperBadgeCustom || '[紙]') + '"></div>' +
+          '</div>' +
+        '</div>' +
+
+        // Material Registry (Formal / Abbr / Unit Prefix & Suffix)
+        '<div style="padding-top:10px;border-top:1px solid var(--border)">' +
+          '<div class="field-label">教材辞書（略称・固定回次単位：接頭辞／接尾辞）</div>' +
+          '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;max-height:170px;overflow-y:auto">' +
+            regNames.map(name => {
+              const m = reg[name] || {};
+              return '<div class="flex-between" style="padding:6px 8px;border-radius:6px;background:var(--surface-2);font-size:12px;gap:6px">' +
+                '<div><strong>' + KT.esc(name) + '</strong>' +
+                  (m.abbr ? ' <span class="badge badge-accent">略:' + KT.esc(m.abbr) + '</span>' : '') +
+                  ((m.unitPrefix || m.unitSuffix) ? ' <span class="badge tnum">' + KT.esc((m.unitPrefix || '') + 'n' + (m.unitSuffix || '')) + '</span>' : '') +
+                  (m.examType ? ' <span class="badge">' + KT.esc(m.examType) + '</span>' : '') +
+                '</div>' +
+                '<button type="button" class="btn btn-ghost btn-xs" data-act="mat-reg-del" data-name="' + KT.esc(name) + '">' + I.trash(12) + '</button>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+          '<div class="grid-4" style="gap:6px">' +
+            '<input id="regMatName" class="input" placeholder="正式名 (例:突破S)" style="font-size:12px">' +
+            '<input id="regMatAbbr" class="input" placeholder="略称 (空なら正式名)" style="font-size:12px">' +
+            '<div class="flex" style="gap:4px"><input id="regMatPre" class="input" placeholder="接頭(第)" style="font-size:12px"><input id="regMatSuf" class="input" placeholder="接尾(講/回)" style="font-size:12px"></div>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-act="mat-reg-add">' + I.plus(13) + ' 登録/更新</button>' +
+          '</div>' +
+        '</div>' +
+
         // Timer display & Flag mode & iPad padding
-        '<div class="grid-3">' +
+        '<div class="grid-3" style="padding-top:10px;border-top:1px solid var(--border)">' +
           '<div><label class="field-label">タイマー表示</label><select class="select" data-change="set-timer-disp">' +
             '<option value="remain" ' + (s.timerDisplay === 'remain' ? 'selected' : '') + '>残り時間</option>' +
             '<option value="elapsed" ' + (s.timerDisplay === 'elapsed' ? 'selected' : '') + '>経過時間</option>' +
@@ -630,7 +867,7 @@
             '<button type="button" class="chip ' + (mySet.has(x.id) ? 'on' : '') + '" data-act="toggle-my-sub" data-id="' + x.id + '">' + KT.esc(x.name) + '</button>'
           ).join('') +
         '</div></div>' +
-      
+
         // GAS Cloud API Connection (GitHub Pages用)
         '<div style="padding-top:10px;border-top:1px solid var(--border)">' +
           '<div class="field-label">クラウド同期（GAS Web API接続）</div>' +
@@ -642,7 +879,7 @@
             '</div>' +
           '</div>' +
         '</div>' +
-      
+
         // Data Management
         '<div style="padding-top:10px;border-top:1px solid var(--border)"><div class="field-label">データ管理・スプレッドシート</div>' +
           '<div class="flex" style="gap:8px;flex-wrap:wrap">' +
@@ -657,7 +894,7 @@
 
     KT.openModal(
       '<div class="modal-backdrop" data-act="close-modal-bg">' +
-        '<div class="modal-box" style="max-width:620px">' +
+        '<div class="modal-box" style="max-width:660px">' +
           '<div class="modal-head"><h3 class="card-title">' + I.settings(16) + ' アプリ設定</h3>' +
             '<button type="button" class="btn btn-ghost btn-icon" data-act="close-modal">' + I.x(16) + '</button></div>' +
           '<div class="modal-body">' + body + '</div>' +
@@ -670,41 +907,89 @@
   // =========================================================
   // 6. Global Event Delegation (Click / Change / Input)
   // =========================================================
+  function updateWbLivePreviews() {
+    const f = KT.state.wbForm;
+    const prevEl = document.getElementById('wbTitlePreview');
+    if (prevEl) {
+      prevEl.innerHTML = '自動命名プレビュー：オンライン <strong>' + KT.esc(getWbAutoTitlePreview('online')) +
+        '</strong> ／ 紙記録 <strong>' + KT.esc(getWbAutoTitlePreview('paper')) + '</strong>';
+    }
+    const rEl = document.getElementById('wbRoundPreview');
+    if (rEl) {
+      const fr = KT.formatRound(f.materialName, f.roundNum);
+      rEl.innerHTML = fr
+        ? ('適用結果: <strong>' + KT.esc(fr) + '</strong>（数値: ' + KT.esc(KT.extractRoundNum(f.roundNum) || '—') + '）')
+        : '※設定の教材辞書で教材ごとの単位を固定できます';
+    }
+    const sugEl = document.getElementById('wbMatSuggest');
+    if (sugEl) {
+      const suggestions = KT.getMaterialSuggestions(f.materialName);
+      sugEl.innerHTML = suggestions.map(it =>
+        '<button type="button" class="suggest-chip ' + (f.materialName === it.name ? 'on' : '') + '" data-act="wb-mat-chip" data-val="' + KT.esc(it.name) + '">' +
+          KT.esc(it.name) + (it.abbr && it.abbr !== it.name ? (' (' + KT.esc(it.abbr) + ')') : '') +
+          ((it.unitPrefix || it.unitSuffix) ? (' [' + KT.esc(it.unitPrefix + 'n' + it.unitSuffix) + ']') : '') +
+        '</button>'
+      ).join('');
+    }
+    const patEl = document.getElementById('wbSecPatPreview');
+    if (patEl) {
+      const sub = KT.getSubject(f.subjectId);
+      const pat = KT.parseSectionPattern(f.secCountsText, sub.defaultSecPattern);
+      patEl.textContent = pat.map((n, i) => '第' + (i + 1) + '問:' + n + '欄(〜' + KT.kanaAt(n - 1) + ')').join(' / ');
+    }
+  }
+
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
     const st = KT.state;
 
-    // Modal backdrop close (only when clicking the backdrop itself)
-    if (act === 'close-modal-bg') {
-      if (e.target === el) KT.closeModal();
-      return;
-    }
+    if (act === 'close-modal-bg') { if (e.target === el) KT.closeModal(); return; }
     if (act === 'close-modal') { KT.closeModal(); return; }
 
-    // Delegate to Review / Analysis handlers first
     if (typeof KT.handleReviewAction === 'function' && KT.handleReviewAction(act, el)) return;
 
     switch (act) {
       case 'nav':
         st.view = el.dataset.view;
-        KT.render();
+        KT.render({ resetScroll: true });
         return;
 
-      case 'toggle-theme':
-        KT.updateSettings({ theme: st.settings.theme === 'dark' ? 'light' : 'dark' });
-        return;
+      case 'toggle-theme': KT.updateSettings({ theme: st.settings.theme === 'dark' ? 'light' : 'dark' }); return;
+      case 'open-settings': KT.openSettingsModal(); return;
+      case 'set-theme': KT.updateSettings({ theme: el.dataset.val }, true); KT.openSettingsModal(); return;
+      case 'set-density': KT.updateSettings({ density: el.dataset.val }, true); KT.openSettingsModal(); return;
 
-      case 'open-settings':
+      case 'apply-date-preset':
+        KT.updateSettings({ dateFormat: el.dataset.fmt }, true);
+        KT.openSettingsModal();
+        return;
+      case 'apply-title-preset':
+        KT.updateSettings({ titleTemplate: el.dataset.tpl }, true);
+        KT.openSettingsModal();
+        return;
+      case 'insert-tpl-token': {
+        const inp = document.getElementById('setTitleTpl');
+        const next = ((inp ? inp.value : st.settings.titleTemplate) || '') + el.dataset.tok;
+        KT.updateSettings({ titleTemplate: next }, true);
+        KT.openSettingsModal();
+        return;
+      }
+      case 'mat-reg-add': {
+        const g = (id) => { const x = document.getElementById(id); return x ? x.value.trim() : ''; };
+        const name = g('regMatName');
+        if (!name) { KT.toast('教材の正式名を入力してください'); return; }
+        KT.saveMaterialMeta(name, { abbr: g('regMatAbbr'), unitPrefix: g('regMatPre'), unitSuffix: g('regMatSuf') });
+        KT.toast('教材辞書に登録しました');
+        KT.openSettingsModal();
+        return;
+      }
+      case 'mat-reg-del':
+        KT.deleteMaterialMeta(el.dataset.name);
         KT.openSettingsModal();
         return;
 
-      case 'set-theme':
-        KT.updateSettings({ theme: el.dataset.val }, true);
-        KT.openSettingsModal();
-        return;
-        
       case 'save-gas-api': {
         const u = document.getElementById('gasApiUrl');
         const tk = document.getElementById('gasApiToken');
@@ -714,29 +999,18 @@
         KT.boot();
         return;
       }
-        
-      case 'set-density':
-        KT.updateSettings({ density: el.dataset.val }, true);
-        KT.openSettingsModal();
-        return;
 
       case 'toggle-sound':
         if (st.settings.soundEnabled) {
           KT.updateSettings({ soundEnabled: false }, true);
           KT.toast('無音モードにしました');
           KT.openSettingsModal();
-        } else {
-          KT.openSoundEnableWarning();
-        }
+        } else KT.openSoundEnableWarning();
         return;
-
       case 'confirm-sound-on':
         KT.updateSettings({ soundEnabled: true }, true);
-        KT.closeModal();
-        KT.toast('通知音をオンにしました');
-        KT.render();
+        KT.closeModal(); KT.toast('通知音をオンにしました'); KT.render();
         return;
-
       case 'toggle-my-sub': {
         const id = el.dataset.id;
         const list = (st.settings.mySubjects || []).slice();
@@ -746,13 +1020,25 @@
         KT.openSettingsModal();
         return;
       }
-
-      case 'toggle-my-filter':
-        KT.updateSettings({ filterByMySubjects: !st.settings.filterByMySubjects });
-        return;
-
+      case 'toggle-my-filter': KT.updateSettings({ filterByMySubjects: !st.settings.filterByMySubjects }); return;
       case 'export-csv': KT.exportSummaryCSV(); return;
       case 'export-json': KT.exportBackupJSON(); return;
+
+      // Side Dock controls
+      case 'dock-toggle':
+        KT.updateSettings({ sideDockOpen: st.settings.sideDockOpen === false });
+        return;
+      case 'dock-resize': {
+        const sizes = [260, 296, 360];
+        const curIdx = sizes.indexOf(st.sideDockWidth || 296);
+        st.sideDockWidth = sizes[(curIdx + 1) % sizes.length];
+        KT.applyVisualSettings();
+        KT.render();
+        return;
+      }
+      case 'toggle-fixed-kb':
+        KT.updateSettings({ useFixedKeyboard: st.settings.useFixedKeyboard === false });
+        return;
 
       // Home: Drafts & Recent
       case 'resume-draft': {
@@ -767,7 +1053,7 @@
         st.activeReviewId = el.dataset.id;
         st.reviewTab = 'summary';
         st.view = 'review';
-        KT.render();
+        KT.render({ resetScroll: true });
         return;
 
       // Workbook Builder
@@ -797,15 +1083,23 @@
         KT.render();
         return;
       }
-      case 'wb-mat-chip':
-        st.wbForm.materialName = st.wbForm.materialName === el.dataset.val ? '' : el.dataset.val;
+      case 'wb-type':
+        st.wbForm.examType = el.dataset.val;
         KT.render();
         return;
+      case 'wb-mat-chip': {
+        const val = el.dataset.val;
+        st.wbForm.materialName = st.wbForm.materialName === val ? '' : val;
+        const meta = KT.getMaterialMeta(st.wbForm.materialName);
+        if (meta.examType) st.wbForm.examType = meta.examType;
+        KT.render();
+        return;
+      }
       case 'wb-start':
-        KT.prepareExam(buildExamFromWbForm(), null, { paperMode: false });
+        KT.prepareExam(buildExamFromWbForm(null, 'online'), null, { paperMode: false });
         return;
       case 'wb-start-paper':
-        KT.prepareExam(buildExamFromWbForm(), null, { paperMode: true });
+        KT.prepareExam(buildExamFromWbForm(null, 'paper'), null, { paperMode: true });
         return;
       case 'wb-save-preset': {
         const f = KT.clone(st.wbForm);
@@ -821,12 +1115,12 @@
       }
       case 'preset-start': {
         const p = (st.settings.userPresets || []).find(x => x.id === el.dataset.id);
-        if (p) KT.prepareExam(buildExamFromWbForm(p), null, { paperMode: false });
+        if (p) KT.prepareExam(buildExamFromWbForm(p, 'online'), null, { paperMode: false });
         return;
       }
       case 'preset-paper': {
         const p = (st.settings.userPresets || []).find(x => x.id === el.dataset.id);
-        if (p) KT.prepareExam(buildExamFromWbForm(p), null, { paperMode: true });
+        if (p) KT.prepareExam(buildExamFromWbForm(p, 'paper'), null, { paperMode: true });
         return;
       }
       case 'preset-delete': {
@@ -850,22 +1144,24 @@
         return;
       }
 
-      // Exam Session & Paper Input
+      // Exam Session & Paper Fixed Keyboard
       case 'exam-cancel-standby':
-        st.session = null; st.view = 'home'; document.body.classList.remove('in-exam'); KT.render();
+        st.session = null; st.view = 'home'; document.body.classList.remove('in-exam', 'has-side-dock', 'side-dock-collapsed'); KT.render({ resetScroll: true });
         return;
       case 'exam-start': KT.startExamFromStandby({ forceMute: false }); return;
       case 'exam-start-mute': KT.startExamFromStandby({ forceMute: true }); return;
       case 'exam-pause': KT.togglePause(); return;
       case 'exam-enter-ext': KT.enterExtendedMode(); return;
-      case 'exam-toggle-drawer':
-        if (st.session) { st.session.toolDrawerOpen = !st.session.toolDrawerOpen; KT.render(); }
-        return;
-      case 'exam-filter':
-        if (st.session) { st.session.filterMode = el.dataset.val; KT.render(); }
-        return;
+      case 'exam-toggle-drawer': if (st.session) { st.session.toolDrawerOpen = !st.session.toolDrawerOpen; KT.render(); } return;
+      case 'exam-filter': if (st.session) { st.session.filterMode = el.dataset.val; KT.render(); } return;
       case 'exam-sec-tab':
-        if (st.session) { st.session.activeSecIdx = Number(el.dataset.idx); KT.render(); }
+        if (st.session) {
+          st.session.activeSecIdx = Number(el.dataset.idx);
+          const s = st.session.exam.sections[st.session.activeSecIdx];
+          const fm = s && s.questions[0] && s.questions[0].marks[0];
+          if (fm) st.session.lastMarkId = fm.id;
+          KT.render({ resetScroll: true });
+        }
         return;
       case 'exam-toggle-opt':
         if (st.session) {
@@ -873,39 +1169,90 @@
           const list = st.session.selectedOptionalSecs;
           const idx = list.indexOf(no);
           if (idx >= 0) list.splice(idx, 1); else list.push(no);
-          KT.autosaveDraftLocal(); KT.render();
+          if (!st.session.editingAttemptId) KT.autosaveDraftLocal();
+          KT.render();
         }
         return;
       case 'exam-toggle-col':
-        if (st.session) { KT.toggleExamColumn(st.session.exam, el.dataset.sym); KT.autosaveDraftLocal(); KT.render(); }
+        if (st.session) { KT.toggleExamColumn(st.session.exam, el.dataset.sym); if (!st.session.editingAttemptId) KT.autosaveDraftLocal(); KT.render(); }
         return;
-      case 'exam-add-marks':
-        KT.extendSerialMarks(Number(el.dataset.cnt) || 5);
-        return;
-      case 'exam-save-draft':
-        KT.saveDraftAndExit();
-        return;
+      case 'exam-add-marks': KT.extendSerialMarks(Number(el.dataset.cnt) || 5); return;
+      case 'exam-save-draft': KT.saveDraftAndExit(); return;
       case 'exam-abandon':
-        if (confirm('この演習記録を破棄してホームへ戻りますか？')) KT.abandonSession();
+        if (confirm('変更を破棄して戻りますか？')) KT.abandonSession();
         return;
       case 'exam-finish-confirm': {
         const ses = st.session; if (!ses) return;
         const c = KT.getExamCounts(ses.exam, ses.selectedOptionalSecs);
         const answered = Object.keys(ses.answers || {}).length;
-        const msg = ses.isPaperMode
-          ? ('入力済 ' + answered + ' / ' + c.mCount + ' 欄で紙演習の記録を保存しますか？')
-          : ('回答済 ' + answered + ' / ' + c.mCount + ' 欄で演習を終了し、採点画面へ進みますか？');
+        const msg = ses.editingAttemptId
+          ? ('解答マークの修正を保存して再採点しますか？（回答 ' + answered + ' / ' + c.mCount + ' 欄）')
+          : (ses.isPaperMode
+              ? ('入力済 ' + answered + ' / ' + c.mCount + ' 欄で紙演習の記録を保存しますか？')
+              : ('回答済 ' + answered + ' / ' + c.mCount + ' 欄で演習を終了し、採点画面へ進みますか？'));
         if (confirm(msg)) KT.finishAndScoreExam();
         return;
       }
-      case 'exam-finish-now':
-        KT.finishAndScoreExam();
+      case 'exam-finish-now': KT.finishAndScoreExam(); return;
+      case 'omr-focus':
+        if (st.session) {
+          st.session.lastMarkId = el.dataset.mid;
+          KT.render({ centerSelector: 'tr[data-mark-row="' + el.dataset.mid + '"]' });
+        }
         return;
-      case 'omr-mark':
-        KT.toggleMark(el.dataset.mid, el.dataset.val);
+      case 'omr-mark': KT.toggleMark(el.dataset.mid, el.dataset.val); return;
+      case 'omr-flag': KT.cycleFlag(el.dataset.mid); return;
+
+      // Paper Fixed Keyboard actions
+      case 'paper-kb-val':
+        if (st.session && st.session.lastMarkId) {
+          KT.toggleMark(st.session.lastMarkId, el.dataset.val, { advance: true, forceSet: true, fromKeyboard: true, forceCenter: true });
+        }
         return;
-      case 'omr-flag':
-        KT.cycleFlag(el.dataset.mid);
+      case 'paper-kb-clear':
+        if (st.session && st.session.lastMarkId) {
+          delete st.session.answers[st.session.lastMarkId];
+          if (!st.session.editingAttemptId) KT.autosaveDraftLocal();
+          KT.render();
+        }
+        return;
+      case 'paper-kb-prev':
+      case 'paper-kb-next':
+        if (st.session && st.session.lastMarkId) {
+          const delta = act === 'paper-kb-prev' ? -1 : 1;
+          const nxt = KT.getAdjacentMarkId(st.session.lastMarkId, delta);
+          if (nxt) {
+            st.session.lastMarkId = nxt;
+            KT.render({ centerSelector: 'tr[data-mark-row="' + nxt + '"]', forceCenter: true });
+          }
+        }
+        return;
+      case 'paper-kb-flag':
+        if (st.session && st.session.lastMarkId) KT.cycleFlag(st.session.lastMarkId);
+        return;
+      case 'paper-kb-split':
+        if (st.session && st.session.lastMarkId) {
+          const mode = el.dataset.mode;
+          const newIdx = KT.splitSectionAtMark(st.session.exam, st.session.lastMarkId, mode);
+          if (newIdx >= 0) {
+            st.session.activeSecIdx = newIdx;
+            if (!st.session.editingAttemptId) KT.autosaveDraftLocal();
+            KT.toast(mode === 'sub' ? 'この位置で中問(A/B)に区切りました' : 'この位置で大問を区切りました');
+            KT.render({ centerSelector: 'tr[data-mark-row="' + st.session.lastMarkId + '"]', forceCenter: true });
+          } else {
+            KT.toast('先頭問のため区切れません（2問目以降で押してください）');
+          }
+        }
+        return;
+      case 'paper-kb-compound-toggle':
+        if (st.session) {
+          st.session.compoundMode = !st.session.compoundMode;
+          st.session.compoundIds = [];
+          KT.render();
+        }
+        return;
+      case 'paper-kb-compound-commit':
+        KT.commitPaperCompound();
         return;
     }
   });
@@ -917,9 +1264,14 @@
 
     if (t.dataset.setting) {
       const p = {}; p[t.dataset.setting] = Boolean(t.checked);
-      KT.updateSettings(p, true);
+      KT.updateSettings(p, false);
       return;
     }
+    if (t.dataset.change === 'set-date-fmt') { KT.updateSettings({ dateFormat: t.value || 'YYYY/MM/DD' }, true); KT.openSettingsModal(); return; }
+    if (t.dataset.change === 'set-dt-fmt') { KT.updateSettings({ datetimeFormat: t.value || 'YYYY/MM/DD HH:mm' }, true); KT.openSettingsModal(); return; }
+    if (t.dataset.change === 'set-title-tpl') { KT.updateSettings({ titleTemplate: t.value }, true); KT.openSettingsModal(); return; }
+    if (t.dataset.change === 'set-paper-badge-mode') { KT.updateSettings({ paperBadgeMode: t.value }, true); KT.openSettingsModal(); return; }
+    if (t.dataset.change === 'set-paper-badge-custom') { KT.updateSettings({ paperBadgeCustom: t.value }, true); KT.openSettingsModal(); return; }
     if (t.dataset.change === 'set-timer-disp') { KT.updateSettings({ timerDisplay: t.value }, true); return; }
     if (t.dataset.change === 'set-flag-mode') { KT.updateSettings({ flagMode: t.value }, true); return; }
     if (t.dataset.change === 'set-ipad-pad') { KT.updateSettings({ ipadTbPad: Number(t.value) || 0 }, true); return; }
@@ -930,7 +1282,7 @@
     if (t.dataset.paper && st.session) {
       const key = t.dataset.paper;
       st.session[key] = key === 'paperDate' ? t.value : (Number(t.value) || 0);
-      KT.autosaveDraftLocal();
+      if (!st.session.editingAttemptId) KT.autosaveDraftLocal();
       return;
     }
 
@@ -945,6 +1297,7 @@
     if (t.dataset.wb) {
       const k = t.dataset.wb;
       st.wbForm[k] = (t.type === 'number') ? (Number(t.value) || 0) : t.value;
+      updateWbLivePreviews();
       return;
     }
     if (t.dataset.paper && st.session) {
@@ -952,7 +1305,7 @@
       st.session[key] = key === 'paperDate' ? t.value : (Number(t.value) || 0);
       return;
     }
-    if (t.dataset.splitTitle != null || t.dataset.splitField != null) {
+    if (t.dataset.splitTitle != null || t.dataset.splitField != null || t.dataset.pickerSearch != null) {
       if (typeof KT.handleReviewChange === 'function') KT.handleReviewChange(t);
     }
   });
