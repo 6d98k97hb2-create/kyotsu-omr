@@ -49,7 +49,7 @@
     el.className = 'toast';
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 2800);
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 3200);
   };
 
   KT.triggerEdgePulse = function(type) {
@@ -93,20 +93,24 @@
   // 2. Hybrid CloudBridge (GAS Native + GitHub Pages Fetch API)
   // =========================================================
   const API_CFG_KEY = 'kt_omr_gas_api_cfg';
+  let _memGasCfg = null;
 
   KT.getGasApiConfig = function() {
     try {
       const raw = localStorage.getItem(API_CFG_KEY);
-      if (!raw) return { url: '', token: '' };
-      const parsed = JSON.parse(raw);
-      return { url: String(parsed.url || '').trim(), token: String(parsed.token || '').trim() };
-    } catch (e) {
-      return { url: '', token: '' };
-    }
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const cfg = { url: String(parsed.url || '').trim(), token: String(parsed.token || '').trim() };
+        _memGasCfg = cfg;
+        return cfg;
+      }
+    } catch (e) {}
+    return _memGasCfg || { url: '', token: '' };
   };
 
   KT.setGasApiConfig = function(url, token) {
     const cfg = { url: String(url || '').trim(), token: String(token || '').trim() };
+    _memGasCfg = cfg;
     try { localStorage.setItem(API_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
     return cfg;
   };
@@ -123,16 +127,24 @@
         });
       }
       const cfg = KT.getGasApiConfig();
-      if (!cfg.url) throw new Error('GAS_API_URL_NOT_SET');
+      if (!cfg.url) throw new Error('GASのURLが未入力です');
+      if (!/^https?:\/\//i.test(cfg.url)) throw new Error('URLは https:// から入力してください');
+      if (/\/dev(\?|$)/i.test(cfg.url)) throw new Error('URL末尾が /dev です。/exec のURLを使用してください');
 
-      // CORSプリフライト回避のため text/plain でJSON文字列をPOSTする
       const res = await fetch(cfg.url, {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ token: cfg.token, fn: fnName, args: args })
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const json = await res.json();
+      const text = await res.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch (e) {
+        throw new Error('GASからJSON以外が返りました（doPost未反映またはアクセス権限が「全員」でない可能性）');
+      }
       if (!json || !json.ok) throw new Error((json && json.error) || 'GAS_API_ERROR');
       return json.data;
     },
@@ -146,12 +158,23 @@
       } catch (err) {
         console.error('[GAS Error]', fnName, err);
         KT.setSyncStatus('err', '同期エラー');
-        KT.toast('同期失敗: ' + String(err && err.message || err).slice(0, 60));
+        KT.toast('同期失敗: ' + String(err && err.message || err).slice(0, 90));
         return null;
       }
     }
   };
-  
+
+  KT.setSyncStatus = function(status, label) {
+    KT.state.syncStatus = status;
+    KT.state.syncLabel = label;
+    const pill = document.getElementById('syncPill');
+    if (pill) {
+      pill.className = 'sync-pill ' + status;
+      const txt = pill.querySelector('.sync-text');
+      if (txt) txt.textContent = label;
+    }
+  };
+
   // =========================================================
   // 3. Backward-Compatible Schema Migration (v1/v2.0 -> v2.2)
   // =========================================================
@@ -257,7 +280,7 @@
     a.title = a.title || a.subject || '演習記録';
     a.year = a.year || new Date(a.date).getFullYear();
     a.session = a.session || '問題集';
-    a.inputMode = a.inputMode || 'online'; // 'online' | 'paper'
+    a.inputMode = a.inputMode || 'online';
     a.answers = a.answers && typeof a.answers === 'object' ? a.answers : {};
     a.timedAnswers = a.timedAnswers && typeof a.timedAnswers === 'object' ? a.timedAnswers : null;
     a.flags = a.flags && typeof a.flags === 'object' ? a.flags : {};
@@ -358,26 +381,6 @@
     let meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
     meta.content = theme === 'dark' ? '#131926' : '#ffffff';
-
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 512;
-      const ctx = canvas.getContext('2d');
-      const img = new Image();
-      img.onload = function() {
-        ctx.drawImage(img, 0, 0, 512, 512);
-        const pngUrl = canvas.toDataURL('image/png');
-        let iconLink = document.querySelector('link[rel="apple-touch-icon"]');
-        if (!iconLink) {
-          iconLink = document.createElement('link');
-          iconLink.rel = 'apple-touch-icon';
-          document.head.appendChild(iconLink);
-        }
-        iconLink.href = pngUrl;
-      };
-      img.src = KT.PWA_ICON_DATA_URL;
-    } catch (e) {}
   };
 
   KT.updateSettings = function(partial, skipRender) {
@@ -475,10 +478,6 @@
     return list;
   };
 
-  /**
-   * 大問分割 / 中問（第3問 A・B等）分割
-   * mode: 'major' | 'sub'
-   */
   KT.splitSectionAt = function(exam, secIdx, qIdx, mode) {
     const sec = exam.sections[secIdx];
     if (!sec || qIdx <= 0 || qIdx >= sec.questions.length) return false;
@@ -562,7 +561,7 @@
   };
 
   // =========================================================
-  // 7. Unified Scoring Engine (All-Correct / Linked / Partial / Alt)
+  // 7. Unified Scoring Engine
   // =========================================================
   function matchSingleMark(userVal, correctStr) {
     if (!correctStr) return null;
@@ -1049,9 +1048,6 @@
     }
   };
 
-  /**
-   * 演習メタ情報の後付け編集（科目・タイトル・問題集名・年度・日時・所要時間等）
-   */
   KT.updateAttemptMeta = async function(attemptId, meta) {
     const att = KT.state.attempts.find(a => a.id === attemptId);
     if (!att || !meta) return;
@@ -1197,17 +1193,12 @@
     return { sections, totalMarks, totalPoints };
   };
 
-  /**
-   * AI解析結果を既存の演習レコードへ安全反映（ユーザー解答・フラグを可能な限り完全保持）
-   * mode: 'structure'（大問・中問ごと再構成・推奨） | 'answers_only'（既存枠に流し込み）
-   */
   KT.applyAiScanResult = async function(attemptId, parsed, mode) {
     const att = KT.state.attempts.find(a => a.id === attemptId);
     if (!att || !parsed || !Array.isArray(parsed.sections)) return 0;
     const ex = att.examSnapshot;
 
     if (mode === 'structure') {
-      // 既存の回答・フラグ・タグを退避（大問インデックス＋ラベル、全体ラベル、通し番号順の3段構え）
       const oldMarks = KT.getAllMarksFlat(ex);
       const isKana = ex.numbering === 'katakana';
       const bySecLabel = {};
@@ -1271,7 +1262,6 @@
         };
       });
 
-      // Resolve linked rules against new mark IDs
       const newFlat = [];
       newSections.forEach(s => s.questions.forEach(q => q.marks.forEach(m => newFlat.push({ sNo: s.no, label: m.label, id: m.id }))));
       newSections.forEach(s => s.questions.forEach(q => {
@@ -1296,7 +1286,6 @@
       return parsed.totalMarks;
     }
 
-    // answers_only: セクション別照合（カタカナ重複対応）＋ラベル照合
     let hit = 0;
     const isKana = ex.numbering === 'katakana';
     const allNewItems = [];
@@ -1436,7 +1425,10 @@
           KT.state.drafts = data.drafts.map(dr => { if (dr && dr.exam) dr.exam = KT.normalizeExam(dr.exam, dr); return dr; }).filter(Boolean);
         }
         KT.saveLocal(); KT.render();
+        KT.toast('スプレッドシートと同期しました（履歴 ' + KT.state.attempts.length + '件）');
       }
-    } else KT.setSyncStatus('local', 'ローカル保存');
+    } else {
+      KT.setSyncStatus('local', 'ローカル保存');
+    }
   };
 })();
