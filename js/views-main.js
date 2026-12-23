@@ -969,6 +969,7 @@
       case 'open-settings': KT.openSettingsModal(); return;
       case 'set-theme': KT.updateSettings({ theme: el.dataset.val }, true); KT.openSettingsModal(); return;
       case 'set-density': KT.updateSettings({ density: el.dataset.val }, true); KT.openSettingsModal(); return;
+      case 'set-topbar': KT.updateSettings({ topbarMode: el.dataset.val }, true); KT.openSettingsModal(); return;
 
       case 'apply-date-preset':
         KT.updateSettings({ dateFormat: el.dataset.fmt }, true);
