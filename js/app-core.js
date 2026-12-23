@@ -558,6 +558,7 @@
     const theme = s.theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.setAttribute('data-density', s.density || 'normal');
+    document.documentElement.setAttribute('data-topbar', s.topbarMode || 'auto');
     const pad = Math.max(0, Math.min(44, Number(s.ipadTbPad) || 0));
     document.documentElement.style.setProperty('--ipad-tb-pad', pad + 'px');
     document.documentElement.style.setProperty('--side-dock-w', (KT.state.sideDockWidth || 296) + 'px');
