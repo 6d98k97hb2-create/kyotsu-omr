@@ -86,15 +86,19 @@
     chevronRight: (s) => svg('<polyline points="9 18 15 12 9 6"/>', s),
     edit: (s) => svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>', s),
     fileText: (s) => svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>', s),
-    external: (s) => svg('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>', s)
+    external: (s) => svg('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>', s),
+    search: (s) => svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', s),
+    keyboard: (s) => svg('<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6.01" y2="9"/><line x1="10" y1="9" x2="10.01" y2="9"/><line x1="14" y1="9" x2="14.01" y2="9"/><line x1="18" y1="9" x2="18.01" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/>', s)
   };
 
   // =========================================================
-  // 2. Unified Abbreviations (数学は正式表記、他は略称統一)
+  // 2. Exam Types & Unified Abbreviations
   // =========================================================
+  KT.EXAM_TYPES = ['市販問題集', '模試', '講習', '突破S', '共テ', 'セ試', 'その他'];
+
   KT.abbrExamType = function(year, examType) {
     if (examType === '市販問題集') return '問題集';
-    if (examType === '共テ' || examType === 'セ試') return examType;
+    if (examType && examType !== '') return examType;
     const y = Number(year) || 2026;
     return y >= 2021 ? '共テ' : 'セ試';
   };
@@ -109,31 +113,31 @@
   // 3. Column Presets & Official DNC Spec Matrix
   // =========================================================
   KT.COL_PRESETS = {
-    gen10:  { key: 'gen10',  label: '一般10列 (1-0)',             cols: ['1','2','3','4','5','6','7','8','9','0'] },
-    gen09:  { key: 'gen09',  label: '0始まり10列 (0-9)',          cols: ['0','1','2','3','4','5','6','7','8','9'] },
-    math11: { key: 'math11', label: '数学 新11列 (-,0-9)',        cols: ['-','0','1','2','3','4','5','6','7','8','9'] },
-    math12: { key: 'math12', label: '数学Ⅰ・A旧12列 (-,±,0-9)',   cols: ['-','±','0','1','2','3','4','5','6','7','8','9'] },
-    math15: { key: 'math15', label: '数学Ⅱ・B旧15列 (-,0-9,a-d)', cols: ['-','0','1','2','3','4','5','6','7','8','9','a','b','c','d'] },
-    info14: { key: 'info14', label: '情報 2025版14列 (0-9,a-d)',  cols: ['0','1','2','3','4','5','6','7','8','9','a','b','c','d'] },
-    info16: { key: 'info16', label: '情報 2026〜16列 (0-9,a-f)',  cols: ['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'] }
+    gen10:  { key: 'gen10',  label: '一般10列 (1-0)',            cols: ['1','2','3','4','5','6','7','8','9','0'] },
+    gen09:  { key: 'gen09',  label: '0始まり10列 (0-9)',         cols: ['0','1','2','3','4','5','6','7','8','9'] },
+    math11: { key: 'math11', label: '数学 新11列 (-,0-9)',       cols: ['-','0','1','2','3','4','5','6','7','8','9'] },
+    math12: { key: 'math12', label: '数学ⅠA旧12列 (-,±,0-9)',   cols: ['-','±','0','1','2','3','4','5','6','7','8','9'] },
+    math15: { key: 'math15', label: '数学ⅡB旧15列 (-,0-9,a-d)', cols: ['-','0','1','2','3','4','5','6','7','8','9','a','b','c','d'] },
+    info14: { key: 'info14', label: '情報 2025版14列 (0-9,a-d)', cols: ['0','1','2','3','4','5','6','7','8','9','a','b','c','d'] },
+    info16: { key: 'info16', label: '情報 2026〜16列 (0-9,a-f)', cols: ['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'] }
   };
 
   KT.OFFICIAL_SPEC_TABLE = [
-    { group: '情報',               years: '2026〜',    cols: '0〜9, a〜f (16列)',  numbering: '大問別カタカナ', time: '60分 / 100点', note: '令和8年度から e, f 追加' },
-    { group: '情報',               years: '2025',      cols: '0〜9, a〜d (14列)',  numbering: '大問別カタカナ', time: '60分 / 100点', note: '初年度は d まで' },
-    { group: '数学Ⅰ・A',           years: '2025〜',    cols: '-, 0〜9 (11列)',     numbering: '大問別カタカナ', time: '70分 / 100点', note: '± 廃止・全問必答' },
-    { group: '数学Ⅰ・A',           years: '2021〜2024', cols: '-, ±, 0〜9 (12列)', numbering: '大問別カタカナ', time: '70分 / 100点', note: '± あり・選択2問' },
-    { group: '数学Ⅰ・A (セ試)',    years: '〜2020',    cols: '-, ±, 0〜9 (12列)', numbering: '大問別カタカナ', time: '60分 / 100点', note: 'セ試60分' },
-    { group: '数学Ⅱ・B・C',        years: '2025〜',    cols: '-, 0〜9 (11列)',     numbering: '大問別カタカナ', time: '70分 / 100点', note: 'a〜d 廃止・選択3問・70分' },
-    { group: '数学Ⅱ・B (旧)',      years: '〜2024',    cols: '-, 0〜9, a〜d (15列)', numbering: '大問別カタカナ', time: '60分 / 100点', note: 'a〜d あり・60分' },
-    { group: '現・古・漢',         years: '2025〜',    cols: '1〜9, 0 (10列)',     numbering: '通し番号',       time: '90分 / 200点', note: '実用文追加で90分' },
-    { group: '英R / 英L',          years: '2021〜',    cols: '1〜9, 0 (10列)',     numbering: '通し番号',       time: 'R:80 / L:60分', note: '各100点（セ試はR200/L50）' },
+    { group: '情報',              years: '2026〜',    cols: '0〜9, a〜f (16列)',  numbering: '大問別カタカナ', time: '60分 / 100点', note: '令和8年度から e, f 追加' },
+    { group: '情報',              years: '2025',      cols: '0〜9, a〜d (14列)',  numbering: '大問別カタカナ', time: '60分 / 100点', note: '初年度は d まで' },
+    { group: '数学ⅠA',           years: '2025〜',    cols: '-, 0〜9 (11列)',     numbering: '大問別カタカナ', time: '70分 / 100点', note: '± 廃止・全問必答' },
+    { group: '数学ⅠA',           years: '2021〜2024', cols: '-, ±, 0〜9 (12列)', numbering: '大問別カタカナ', time: '70分 / 100点', note: '± あり・選択2問' },
+    { group: '数学ⅠA (セ試)',    years: '〜2020',    cols: '-, ±, 0〜9 (12列)', numbering: '大問別カタカナ', time: '60分 / 100点', note: 'セ試60分' },
+    { group: '数学ⅡBC',          years: '2025〜',    cols: '-, 0〜9 (11列)',     numbering: '大問別カタカナ', time: '70分 / 100点', note: 'a〜d 廃止・選択3問・70分' },
+    { group: '旧数学ⅡB',         years: '〜2024',    cols: '-, 0〜9, a〜d (15列)', numbering: '大問別カタカナ', time: '60分 / 100点', note: 'a〜d あり・60分' },
+    { group: '現・古・漢',        years: '2025〜',    cols: '1〜9, 0 (10列)',     numbering: '通し番号',       time: '90分 / 200点', note: '実用文追加で90分' },
+    { group: '英R / 英L',         years: '2021〜',    cols: '1〜9, 0 (10列)',     numbering: '通し番号',       time: 'R:80 / L:60分', note: '各100点（セ試はR200/L50）' },
     { group: '物基・地基・生基・化基', years: '全年度', cols: '1〜9, 0 (10列)',   numbering: '通し番号',       time: '60分/2科目',   note: '各50点' },
     { group: '地総地探・歴総日探・歴総世探・政経・公共倫理・公共政経', years: '2025〜', cols: '1〜9, 0 (10列)', numbering: '通し番号', time: '60分 / 100点', note: '新課程再編' }
   ];
 
   // =========================================================
-  // 4. Full Subject Master (数学は元に戻し、他は統一略称)
+  // 4. Full Subject Master (数学は中黒なし)
   // =========================================================
   KT.SUBJECT_CATEGORIES = [
     { id: 'eng',   name: '英語' },
@@ -147,33 +151,32 @@
   ];
 
   KT.SUBJECTS = [
-    // 英語
     { id: 'eng_r', name: '英R', short: '英R', fullName: '英語リーディング', cat: 'eng', defaultTime: 80, defaultMax: 100, numbering: 'serial', defaultMarks: 40, defaultColsKey: 'gen10' },
     { id: 'eng_l', name: '英L', short: '英L', fullName: '英語リスニング',   cat: 'eng', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 37, defaultColsKey: 'gen10' },
-    // 数学（元の名称へ復元）
-    { id: 'math_1a',     name: '数学Ⅰ・A',    short: '数学Ⅰ・A',    fullName: '数学Ⅰ・A',    cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 60, defaultColsKey: 'math11', defaultSecPattern: [15, 16, 15, 14] },
-    { id: 'math_2bc',    name: '数学Ⅱ・B・C', short: '数学Ⅱ・B・C', fullName: '数学Ⅱ・B・C', cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 72, defaultColsKey: 'math11', defaultSecPattern: [12, 12, 12, 12, 12, 12], selectableFrom: 4, selectNeed: 3 },
-    { id: 'math_1',      name: '数学Ⅰ',       short: '数学Ⅰ',       fullName: '数学Ⅰ',       cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 52, defaultColsKey: 'math11', defaultSecPattern: [13, 13, 13, 13] },
-    { id: 'math_1a_old', name: '旧数学Ⅰ・A',  short: '旧数学Ⅰ・A',  fullName: '旧数学Ⅰ・A',  cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 60, defaultColsKey: 'math12', defaultSecPattern: [15, 15, 10, 10, 10], selectableFrom: 3, selectNeed: 2, isOld: true },
-    { id: 'math_2b_old', name: '旧数学Ⅱ・B',  short: '旧数学Ⅱ・B',  fullName: '旧数学Ⅱ・B',  cat: 'math', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 62, defaultColsKey: 'math15', defaultSecPattern: [16, 16, 10, 10, 10], selectableFrom: 3, selectNeed: 2, isOld: true },
-    { id: 'math_2_old',  name: '旧数学Ⅱ',     short: '旧数学Ⅱ',     fullName: '旧数学Ⅱ',     cat: 'math', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 52, defaultColsKey: 'math15', defaultSecPattern: [13, 13, 13, 13], isOld: true },
-    // 国語
+
+    { id: 'math_1a',     name: '数学ⅠA',    short: '数学ⅠA',    fullName: '数学ⅠA',    cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 60, defaultColsKey: 'math11', defaultSecPattern: [15, 16, 15, 14] },
+    { id: 'math_2bc',    name: '数学ⅡBC',   short: '数学ⅡBC',   fullName: '数学ⅡBC',   cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 72, defaultColsKey: 'math11', defaultSecPattern: [12, 12, 12, 12, 12, 12], selectableFrom: 4, selectNeed: 3 },
+    { id: 'math_1',      name: '数学Ⅰ',     short: '数学Ⅰ',     fullName: '数学Ⅰ',     cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 52, defaultColsKey: 'math11', defaultSecPattern: [13, 13, 13, 13] },
+    { id: 'math_1a_old', name: '旧数学ⅠA',  short: '旧数学ⅠA',  fullName: '旧数学ⅠA',  cat: 'math', defaultTime: 70, defaultMax: 100, numbering: 'katakana', defaultMarks: 60, defaultColsKey: 'math12', defaultSecPattern: [15, 15, 10, 10, 10], selectableFrom: 3, selectNeed: 2, isOld: true },
+    { id: 'math_2b_old', name: '旧数学ⅡB',  short: '旧数学ⅡB',  fullName: '旧数学ⅡB',  cat: 'math', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 62, defaultColsKey: 'math15', defaultSecPattern: [16, 16, 10, 10, 10], selectableFrom: 3, selectNeed: 2, isOld: true },
+    { id: 'math_2_old',  name: '旧数学Ⅱ',   short: '旧数学Ⅱ',   fullName: '旧数学Ⅱ',   cat: 'math', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 52, defaultColsKey: 'math15', defaultSecPattern: [13, 13, 13, 13], isOld: true },
+
     { id: 'jpn',     name: '国語', short: '国語', fullName: '国語（現・古・漢）', cat: 'jpn', defaultTime: 90, defaultMax: 200, numbering: 'serial', defaultMarks: 36, defaultColsKey: 'gen10' },
     { id: 'jpn_mod', name: '現',   short: '現',   fullName: '現代文演習',         cat: 'jpn', defaultTime: 45, defaultMax: 100, numbering: 'serial', defaultMarks: 18, defaultColsKey: 'gen10' },
     { id: 'jpn_kob', name: '古',   short: '古',   fullName: '古文演習',           cat: 'jpn', defaultTime: 25, defaultMax: 50,  numbering: 'serial', defaultMarks: 9,  defaultColsKey: 'gen10' },
     { id: 'jpn_kan', name: '漢',   short: '漢',   fullName: '漢文演習',           cat: 'jpn', defaultTime: 20, defaultMax: 50,  numbering: 'serial', defaultMarks: 9,  defaultColsKey: 'gen10' },
-    // 理科基礎
+
     { id: 'sci_basic_set', name: '理基2科目', short: '理基2科目', fullName: '理科基礎 2科目セット', cat: 'scib', defaultTime: 60, defaultMax: 100, numbering: 'dual_serial', defaultMarks: 32, defaultColsKey: 'gen10', isBasic: true },
     { id: 'phy_b', name: '物基', short: '物基', fullName: '物理基礎', cat: 'scib', defaultTime: 30, defaultMax: 50, numbering: 'serial', defaultMarks: 16, defaultColsKey: 'gen10', isBasic: true },
     { id: 'che_b', name: '化基', short: '化基', fullName: '化学基礎', cat: 'scib', defaultTime: 30, defaultMax: 50, numbering: 'serial', defaultMarks: 16, defaultColsKey: 'gen10', isBasic: true },
     { id: 'bio_b', name: '生基', short: '生基', fullName: '生物基礎', cat: 'scib', defaultTime: 30, defaultMax: 50, numbering: 'serial', defaultMarks: 16, defaultColsKey: 'gen10', isBasic: true },
     { id: 'ear_b', name: '地基', short: '地基', fullName: '地学基礎', cat: 'scib', defaultTime: 30, defaultMax: 50, numbering: 'serial', defaultMarks: 16, defaultColsKey: 'gen10', isBasic: true },
-    // 理科（専門）
+
     { id: 'phy', name: '物理', short: '物理', fullName: '物理', cat: 'sci', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 25, defaultColsKey: 'gen10' },
     { id: 'che', name: '化学', short: '化学', fullName: '化学', cat: 'sci', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10' },
     { id: 'bio', name: '生物', short: '生物', fullName: '生物', cat: 'sci', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 32, defaultColsKey: 'gen10' },
     { id: 'ear', name: '地学', short: '地学', fullName: '地学', cat: 'sci', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 30, defaultColsKey: 'gen10' },
-    // 地歴
+
     { id: 'wh_new',  name: '歴総世探', short: '歴総世探', fullName: '歴史総合・世界史探究', cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 32, defaultColsKey: 'gen10' },
     { id: 'jh_new',  name: '歴総日探', short: '歴総日探', fullName: '歴史総合・日本史探究', cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 32, defaultColsKey: 'gen10' },
     { id: 'geo_new', name: '地総地探', short: '地総地探', fullName: '地理総合・地理探究',   cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 30, defaultColsKey: 'gen10' },
@@ -182,7 +185,7 @@
     { id: 'wh_b',    name: '世B',      short: '世B',      fullName: '世界史B（旧）',        cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10', isOld: true },
     { id: 'jh_b',    name: '日B',      short: '日B',      fullName: '日本史B（旧）',        cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10', isOld: true },
     { id: 'geo_old', name: '地B',      short: '地B',      fullName: '地理B（旧）',          cat: 'geo', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 30, defaultColsKey: 'gen10', isOld: true },
-    // 公民
+
     { id: 'pub_eth', name: '公共倫理', short: '公共倫理', fullName: '公共・倫理',         cat: 'civ', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 32, defaultColsKey: 'gen10' },
     { id: 'pub_pe',  name: '公共政経', short: '公共政経', fullName: '公共・政治・経済',   cat: 'civ', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 32, defaultColsKey: 'gen10' },
     { id: 'pub_b',   name: '公共',     short: '公共',     fullName: '公共',               cat: 'civ', defaultTime: 30, defaultMax: 50,  numbering: 'serial', defaultMarks: 16, defaultColsKey: 'gen10', isBasic: true },
@@ -190,7 +193,7 @@
     { id: 'eth_old', name: '倫理',     short: '倫理',     fullName: '倫理（旧）',         cat: 'civ', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10', isOld: true },
     { id: 'pe_old',  name: '政経',     short: '政経',     fullName: '政治・経済（旧）',   cat: 'civ', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10', isOld: true },
     { id: 'ms_old',  name: '現社',     short: '現社',     fullName: '現代社会（旧）',     cat: 'civ', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 34, defaultColsKey: 'gen10', isOld: true },
-    // 情報・他
+
     { id: 'info_1',   name: '情報',     short: '情報',     fullName: '情報Ⅰ',             cat: 'info', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 60, defaultColsKey: 'info16', defaultSecPattern: [15, 17, 15, 13] },
     { id: 'info_old', name: '旧情報',   short: '旧情報',   fullName: '情報関係基礎（旧）', cat: 'info', defaultTime: 60, defaultMax: 100, numbering: 'katakana', defaultMarks: 50, defaultColsKey: 'info14', defaultSecPattern: [12, 13, 13, 12], isOld: true },
     { id: 'custom',   name: '自由入力', short: 'その他',   fullName: '自由入力（その他科目）', cat: 'info', defaultTime: 60, defaultMax: 100, numbering: 'serial', defaultMarks: 30, defaultColsKey: 'gen10', isCustom: true }
@@ -219,8 +222,7 @@
       if (y >= 2025 && subjectId === 'math_2bc') { colsKey = 'math11'; time = 70; note = '共テ新 70分・11列'; }
       else { colsKey = 'math15'; time = 60; note = '15列 (a-dあり)'; }
     } else if (subjectId === 'jpn') {
-      time = y >= 2025 ? 90 : 80;
-      maxScore = 200;
+      time = y >= 2025 ? 90 : 80; maxScore = 200;
       note = y >= 2025 ? '共テ新 90分' : '80分・200点';
     } else if (subjectId === 'eng_r') {
       time = 80; maxScore = y >= 2021 ? 100 : 200;
@@ -239,11 +241,32 @@
     { id: 'mark',      label: 'マークミス' }
   ];
 
+  // =========================================================
+  // 6. Default Settings (Wildcard Naming, Material Registry, Side Dock)
+  // =========================================================
+  KT.TITLE_TEMPLATE_PRESETS = [
+    { label: '標準（[紙]略称 回次 科目）', tpl: '{paper}{mat} {round} {subject}' },
+    { label: '日付付き（日付 略称 回次 科目）', tpl: '{date} {mat} {round} {subject} {paper}' },
+    { label: '区分＋教材（[区分] 略称 回次 科目）', tpl: '[{type}] {mat} {round} {subject} {paper}' },
+    { label: '正式名フル（年度 正式名 回次 科目）', tpl: '{year} {material} {round} {subject}' }
+  ];
+
   KT.DEFAULT_SETTINGS = {
     theme: 'light',
     mySubjects: ['eng_r', 'eng_l', 'math_1a', 'math_2bc', 'jpn', 'phy', 'che', 'geo_new', 'info_1'],
     filterByMySubjects: true,
-    materialChips: ['共テ 黒本', '共テ 青本', '共テ 緑本', 'セ試 赤本', '実戦パック'],
+    materialChips: ['共テ 黒本', '共テ 青本', '共テ 緑本', 'セ試 赤本', '実戦パック', '突破S'],
+    materialRegistry: {
+      '共テ 黒本':  { abbr: '黒本',  unitPrefix: '第', unitSuffix: '回', examType: '市販問題集' },
+      '共テ 青本':  { abbr: '青本',  unitPrefix: '第', unitSuffix: '回', examType: '市販問題集' },
+      '共テ 緑本':  { abbr: '緑本',  unitPrefix: '第', unitSuffix: '回', examType: '市販問題集' },
+      'セ試 赤本':  { abbr: '赤本',  unitPrefix: '',   unitSuffix: '年', examType: '市販問題集' },
+      '実戦パック': { abbr: 'パック', unitPrefix: '',   unitSuffix: '回', examType: '模試' },
+      '突破S':      { abbr: '突破S', unitPrefix: '第', unitSuffix: '講', examType: '突破S' }
+    },
+    titleTemplate: '{paper}{mat} {round} {subject}',
+    paperBadgeMode: 'bracket', // 'bracket' | 'paren' | 'none' | 'custom'
+    paperBadgeCustom: '[紙]',
     density: 'normal',
     autoScroll: true,
     overwriteGuard: false,
@@ -254,9 +277,15 @@
     flagMode: '2step',
     guideMode: true,
     ipadTbPad: 0,
+    sideDockOpen: true,
+    useFixedKeyboard: true,
+    oneDigitNumpad: true,
     userPresets: []
   };
 
+  // =========================================================
+  // 7. Katakana Utilities (Index <-> Char & Tail Kana Parser)
+  // =========================================================
   const KANA_BASE = [
     'ア','イ','ウ','エ','オ','カ','キ','ク','ケ','コ',
     'サ','シ','ス','セ','ソ','タ','チ','ツ','テ','ト',
@@ -264,6 +293,7 @@
     'マ','ミ','ム','メ','モ','ヤ','ユ','ヨ','ラ','リ',
     'ル','レ','ロ','ワ','ヲ','ン'
   ];
+
   KT.kanaAt = (index) => {
     if (index < KANA_BASE.length) return KANA_BASE[index];
     const hi = Math.floor((index - KANA_BASE.length) / KANA_BASE.length);
@@ -271,8 +301,45 @@
     return (KANA_BASE[hi] || 'ア') + (KANA_BASE[lo] || 'ア');
   };
 
+  function hiraToKata(str) {
+    return String(str || '').replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+  }
+
+  /**
+   * 数値または末尾カタカナ（ひらがな可）をマーク個数(1始まり)へ変換
+   * 例: "15" -> 15, "ソ" -> 15, "そ" -> 15, "アア" -> 47
+   */
+  KT.kanaToCount = function(token) {
+    const s = hiraToKata(String(token || '').trim())
+      .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    if (!s) return 0;
+    if (/^\d+$/.test(s)) return Math.min(80, Math.max(1, parseInt(s, 10)));
+    if (s.length === 1) {
+      const idx = KANA_BASE.indexOf(s);
+      return idx >= 0 ? (idx + 1) : 0;
+    }
+    if (s.length === 2) {
+      const hi = KANA_BASE.indexOf(s[0]);
+      const lo = KANA_BASE.indexOf(s[1]);
+      if (hi >= 0 && lo >= 0) return Math.min(80, KANA_BASE.length + hi * KANA_BASE.length + lo + 1);
+    }
+    return 0;
+  };
+
+  /**
+   * カンマ/読点/空白区切りの「数値 or 末尾カタカナ」を配列化
+   * 例: "ソ,タ,ソ,セ" -> [15, 16, 15, 14]
+   */
+  KT.parseSectionPattern = function(text, fallback) {
+    const arr = String(text || '')
+      .split(/[,、\s/／]+/)
+      .map(t => KT.kanaToCount(t))
+      .filter(n => n > 0);
+    return arr.length ? arr : (Array.isArray(fallback) && fallback.length ? fallback.slice() : [15, 15, 15, 15]);
+  };
+
   // =========================================================
-  // 6. Exam Structure Builders & Archive Catalog (2000-2026)
+  // 8. Exam Structure Builders & Archive Catalog (2000-2026)
   // =========================================================
   KT.formatSectionTitle = function(sec) {
     if (!sec) return '';
@@ -305,7 +372,7 @@
       materialName: opts.materialName || '',
       title: opts.title || (opts.subjectName + ' 演習'),
       year: opts.year || new Date().getFullYear(),
-      session: opts.session || '問題集',
+      session: opts.session || '',
       subjectId: opts.subjectId || 'custom',
       subject: opts.subjectName || KT.getSubject(opts.subjectId).name,
       timeLimitMin: Number(opts.timeLimitMin) || 60,
@@ -340,7 +407,7 @@
       materialName: opts.materialName || '',
       title: opts.title || (subA + '・' + subB),
       year: opts.year || new Date().getFullYear(),
-      session: opts.session || '問題集',
+      session: opts.session || '',
       subjectId: 'sci_basic_set',
       subject: subA + '・' + subB,
       timeLimitMin: Number(opts.timeLimitMin) || 60,
@@ -383,7 +450,7 @@
       materialName: opts.materialName || '',
       title: opts.title || (opts.subjectName + ' 演習'),
       year: opts.year || new Date().getFullYear(),
-      session: opts.session || '問題集',
+      session: opts.session || '',
       subjectId: opts.subjectId || 'math_1a',
       subject: opts.subjectName || KT.getSubject(opts.subjectId).name,
       timeLimitMin: Number(opts.timeLimitMin) || 70,
