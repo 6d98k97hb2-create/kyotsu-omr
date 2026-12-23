@@ -720,3 +720,55 @@ body.has-side-dock.side-dock-collapsed .container {
 .att-picker-row.selected td {
   background: var(--accent-soft);
 }
+
+/* =========================================================
+   v2.3 Compact / Icon-Main Topbar (Auto narrow + Manual mode)
+   ========================================================= */
+@media (max-width: 760px) {
+  html:not([data-topbar="full"]) .topbar-inner {
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  html:not([data-topbar="full"]) .topbar .brand strong,
+  html:not([data-topbar="full"]) .topbar .brand .badge {
+    display: none;
+  }
+  html:not([data-topbar="full"]) .topbar .nav-tabs {
+    gap: 4px;
+  }
+  html:not([data-topbar="full"]) .topbar .nav-tab {
+    padding: 7px 11px;
+    min-width: 40px;
+    justify-content: center;
+  }
+  html:not([data-topbar="full"]) .topbar .nav-tab span {
+    display: none;
+  }
+  html:not([data-topbar="full"]) .topbar .sync-pill {
+    padding: 6px;
+    min-width: 28px;
+    justify-content: center;
+  }
+  html:not([data-topbar="full"]) .topbar .sync-pill .sync-text {
+    display: none;
+  }
+}
+
+/* 設定で「常にアイコン表示」を選んだ場合（幅に関係なく適用） */
+html[data-topbar="icons"] .topbar .brand strong,
+html[data-topbar="icons"] .topbar .brand .badge,
+html[data-topbar="icons"] .topbar .nav-tab span,
+html[data-topbar="icons"] .topbar .sync-pill .sync-text {
+  display: none;
+}
+html[data-topbar="icons"] .topbar .nav-tab {
+  padding: 7px 12px;
+  min-width: 42px;
+  justify-content: center;
+}
+html[data-topbar="icons"] .topbar .sync-pill {
+  padding: 6px;
+  min-width: 28px;
+  justify-content: center;
+}
