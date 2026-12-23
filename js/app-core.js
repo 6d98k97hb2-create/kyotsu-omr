@@ -1835,4 +1835,78 @@
       KT.setSyncStatus('local', 'ローカル保存');
     }
   };
+    // =========================================================
+  // 14. Custom ISO Date Formatter & Inline Wildcard Extension
+  // =========================================================
+  const JP_WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const EN_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  KT.DATE_FORMAT_PRESETS = [
+    { label: 'ISO (2026-12-23)',       fmt: 'YYYY-MM-DD' },
+    { label: 'スラッシュ (2026/12/23)', fmt: 'YYYY/MM/DD' },
+    { label: 'ピリオド (2026.12.23)',   fmt: 'YYYY.MM.DD' },
+    { label: '数字6桁 (261223)',       fmt: 'YYMMDD' },
+    { label: '数字8桁 (20261223)',     fmt: 'YYYYMMDD' },
+    { label: '月日＋曜 (12/23(水))',    fmt: 'MM/DD(ddd)' },
+    { label: '省略月日 (1223)',         fmt: 'MMDD' },
+    { label: 'ISO日時 (T区切り)',       fmt: 'YYYY-MM-DD[T]HH:mm' }
+  ];
+
+  KT.formatDateCustom = function(iso, pattern) {
+    const d = iso ? new Date(iso) : new Date();
+    const dt = isNaN(d.getTime()) ? new Date() : d;
+    const pat = String(pattern || 'YYYY/MM/DD');
+    const pad = (n) => String(n).padStart(2, '0');
+    const tzMin = -dt.getTimezoneOffset();
+    const tzSign = tzMin >= 0 ? '+' : '-';
+    const tzAbs = Math.abs(tzMin);
+    const tzStr = tzSign + pad(Math.floor(tzAbs / 60)) + ':' + pad(tzAbs % 60);
+
+    const map = {
+      YYYY: String(dt.getFullYear()),
+      YY: String(dt.getFullYear()).slice(-2),
+      MM: pad(dt.getMonth() + 1),
+      M: String(dt.getMonth() + 1),
+      DD: pad(dt.getDate()),
+      D: String(dt.getDate()),
+      HH: pad(dt.getHours()),
+      H: String(dt.getHours()),
+      mm: pad(dt.getMinutes()),
+      m: String(dt.getMinutes()),
+      ss: pad(dt.getSeconds()),
+      ddd: JP_WEEK[dt.getDay()],
+      EEE: EN_WEEK[dt.getDay()],
+      Z: tzStr
+    };
+
+    return pat.replace(/\[([^\]]*)\]|YYYY|YY|MM|M|DD|D|HH|H|mm|m|ss|ddd|EEE|Z/g, (tok, lit) => {
+      if (lit != null) return lit;
+      return map[tok] != null ? map[tok] : tok;
+    });
+  };
+
+  KT.formatDateOnly = function(iso) {
+    const fmt = (KT.state && KT.state.settings && KT.state.settings.dateFormat) || 'YYYY/MM/DD';
+    return KT.formatDateCustom(iso, fmt);
+  };
+
+  KT.formatDateShort = function(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    const fmt = (KT.state && KT.state.settings && KT.state.settings.datetimeFormat) || 'YYYY/MM/DD HH:mm';
+    return KT.formatDateCustom(d, fmt);
+  };
+
+  const _origBuildWildcardTitle = KT.buildWildcardTitle;
+  KT.buildWildcardTitle = function(ctx) {
+    const c = Object.assign({}, ctx || {});
+    const s = KT.state.settings || KT.DEFAULT_SETTINGS;
+    let tpl = String(c.template != null ? c.template : (s.titleTemplate || '{paper}{mat} {round} {subject}'));
+    const iso = c.date || new Date().toISOString();
+    // {date:YYMMDD} などのインライン書式指定を先に解決
+    tpl = tpl.replace(/\{date:([^}]+)\}/g, (_, fmt) => KT.formatDateCustom(iso, fmt));
+    c.template = tpl;
+    return _origBuildWildcardTitle(c);
+  };
 })();
