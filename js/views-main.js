@@ -747,6 +747,15 @@
             '</div>' +
           '</div>' +
         '</div>' +
+        
+        '<div class="flex-between" style="gap:8px;flex-wrap:wrap">' +
+          '<span class="muted" style="font-size:12px;font-weight:700">上部バー表示</span>' +
+          '<div class="chip-row">' +
+            '<button type="button" class="chip ' + ((s.topbarMode || 'auto') === 'auto' ? 'on' : '') + '" data-act="set-topbar" data-val="auto">自動（狭幅でアイコン）</button>' +
+            '<button type="button" class="chip ' + (s.topbarMode === 'icons' ? 'on' : '') + '" data-act="set-topbar" data-val="icons">常にアイコン</button>' +
+            '<button type="button" class="chip ' + (s.topbarMode === 'full' ? 'on' : '') + '" data-act="set-topbar" data-val="full">常にテキスト</button>' +
+          '</div>' +
+        '</div>' +
 
         // Input UX Switches
         '<div style="display:flex;flex-direction:column;gap:8px">' +
